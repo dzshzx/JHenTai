@@ -72,9 +72,12 @@ private final class ExternalArchiveScenePlugin: NSObject, FlutterPlugin, Flutter
   func scene(
     _ scene: UIScene,
     willConnectTo session: UISceneSession,
-    options connectionOptions: UIScene.ConnectionOptions
+    options connectionOptions: UIScene.ConnectionOptions?
   ) -> Bool {
-    for context in connectionOptions.urlContexts {
+    guard let urlContexts = connectionOptions?.urlContexts else {
+      return false
+    }
+    for context in urlContexts {
       if acceptAndCopyArchiveURL(context.url) {
         return true
       }
