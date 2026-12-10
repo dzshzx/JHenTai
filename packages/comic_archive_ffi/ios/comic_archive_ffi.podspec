@@ -10,10 +10,12 @@ Pod::Spec.new do |s|
 
   s.source_files = [
     'Classes/**/*.{h,m}',
-    'native_src/comic_archive_capi.{h,c}',
-    'native_src/third_party/config.h',
-    'native_src/third_party/libarchive/*.{h,c}',
-    'native_src/third_party/liblzma/**/*.{h,c}',
+    'native_src/comic_archive_capi.c',
+    'native_src/third_party/libarchive/*.c',
+    'native_src/third_party/liblzma/**/*.c',
+  ]
+  s.preserve_paths = [
+    'native_src/**/*.h',
   ]
   s.public_header_files = 'Classes/**/*.h'
   s.dependency 'Flutter'
