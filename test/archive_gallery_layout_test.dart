@@ -28,12 +28,12 @@ void main() {
     File(p.join(galleryDirPath, _metadataFileName)).writeAsStringSync(content);
   }
 
-  String sidecarPath() => '$downloadedPath.$_metadataFileName';
+  String sidecarPath() => ArchiveGalleryLayout.legacySidecarPathFor(downloadedPath, _metadataFileName);
 
   /// 下载目录根部剩下的条目名，用来断言「一本归档只占一个文件夹」。
   List<String> rootEntries() => downloadDir.listSync().map((e) => p.basename(e.path)).toList()..sort();
 
-  Future<String?> adopt() => ArchiveGalleryLayout.adoptDownloadedFile(
+  Future<String> adopt() => ArchiveGalleryLayout.adoptDownloadedFile(
         downloadedPath: downloadedPath,
         galleryDirPath: galleryDirPath,
         metadataFileName: _metadataFileName,
@@ -55,7 +55,7 @@ void main() {
       writeDownloadedFile();
       writeFolderMetadata();
 
-      final String? result = await adopt();
+      final String result = await adopt();
 
       final String packedPath = ArchiveGalleryLayout.packedPathIn(galleryDirPath);
       expect(result, packedPath);
@@ -93,23 +93,20 @@ void main() {
       expect(File(downloadedPath).existsSync(), isFalse);
     });
 
-    test('重复调用结果相同，两处都没有压缩包时返回 null', () async {
+    test('重复调用结果相同', () async {
       writeDownloadedFile();
       writeFolderMetadata();
 
-      final String? first = await adopt();
-      final String? second = await adopt();
-      expect(second, first);
-
-      File(first!).deleteSync();
-      expect(await adopt(), isNull);
+      final String first = await adopt();
+      expect(await adopt(), first);
+      expect(File(first).readAsStringSync(), 'zip-bytes');
     });
 
     test('并发调用都拿到文件夹里的路径', () async {
       writeDownloadedFile();
       writeFolderMetadata();
 
-      final List<String?> results = await Future.wait([adopt(), adopt()]);
+      final List<String> results = await Future.wait([adopt(), adopt()]);
 
       final String packedPath = ArchiveGalleryLayout.packedPathIn(galleryDirPath);
       expect(results, [packedPath, packedPath]);
@@ -117,9 +114,9 @@ void main() {
     });
   });
 
-  group('migrateLegacySidecars', () {
-    Future<int> migrate() => ArchiveGalleryLayout.migrateLegacySidecars(
-          downloadDirPath: downloadDir.path,
+  group('migrateLegacySidecar', () {
+    Future<String?> migrate([String? path]) => ArchiveGalleryLayout.migrateLegacySidecar(
+          sidecarPath: path ?? sidecarPath(),
           metadataFileName: _metadataFileName,
         );
 
@@ -127,20 +124,19 @@ void main() {
       writeDownloadedFile();
       File(sidecarPath()).writeAsStringSync('{"gid":123,"groupName":"收藏"}');
 
-      expect(await migrate(), 1);
+      expect(await migrate(), galleryDirPath);
 
       expect(rootEntries(), ['Archive - 123 - 标题 A']);
       expect(File(p.join(galleryDirPath, _metadataFileName)).readAsStringSync(), '{"gid":123,"groupName":"收藏"}');
       expect(File(ArchiveGalleryLayout.packedPathIn(galleryDirPath)).readAsStringSync(), 'zip-bytes');
     });
 
-    test('重复整理不再改动', () async {
+    test('不是旧布局旁侧文件的路径不处理', () async {
       writeDownloadedFile();
-      File(sidecarPath()).writeAsStringSync('{}');
 
-      await migrate();
-      expect(await migrate(), 0);
-      expect(rootEntries(), ['Archive - 123 - 标题 A']);
+      expect(await migrate(downloadedPath), isNull);
+      expect(await migrate(p.join(downloadDir.path, '别的漫画.zip.$_metadataFileName')), isNull);
+      expect(rootEntries(), ['ArchiveV2 - 123 - 标题 A.zip']);
     });
 
     test('文件夹里已有元数据时以文件夹里的为准', () async {
@@ -148,7 +144,7 @@ void main() {
       writeFolderMetadata('{"from":"folder"}');
       File(sidecarPath()).writeAsStringSync('{"from":"sidecar"}');
 
-      await migrate();
+      expect(await migrate(), galleryDirPath);
 
       expect(File(sidecarPath()).existsSync(), isFalse);
       expect(File(p.join(galleryDirPath, _metadataFileName)).readAsStringSync(), '{"from":"folder"}');
@@ -158,7 +154,7 @@ void main() {
     test('压缩包已不在的旁侧文件作为残留删除', () async {
       File(sidecarPath()).writeAsStringSync('{}');
 
-      expect(await migrate(), 0);
+      expect(await migrate(), isNull);
       expect(rootEntries(), isEmpty);
     });
 
@@ -167,16 +163,23 @@ void main() {
       Directory(galleryDirPath).createSync();
       File(sidecarPath()).writeAsStringSync('{}');
 
-      await migrate();
+      expect(await migrate(), galleryDirPath);
 
       expect(rootEntries(), ['Archive - 123 - 标题 A']);
       expect(ArchiveGalleryLayout.hasReadablePages(galleryDirPath), isTrue);
     });
 
-    test('下载目录不存在时什么也不做', () async {
-      downloadDir.deleteSync(recursive: true);
-      expect(await migrate(), 0);
-      downloadDir.createSync();
+    test('压缩包挪不动时仍返回文件夹，元数据已就位，压缩包留在根部可读', () async {
+      writeDownloadedFile();
+      File(sidecarPath()).writeAsStringSync('{}');
+      /// 目标位置被一个同名文件夹占着，改名必然失败。
+      Directory(ArchiveGalleryLayout.packedPathIn(galleryDirPath)).createSync(recursive: true);
+
+      expect(await migrate(), galleryDirPath);
+
+      expect(File(p.join(galleryDirPath, _metadataFileName)).existsSync(), isTrue);
+      expect(File(sidecarPath()).existsSync(), isFalse);
+      expect(File(downloadedPath).readAsStringSync(), 'zip-bytes');
     });
   });
 }

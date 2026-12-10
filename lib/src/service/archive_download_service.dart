@@ -389,16 +389,16 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return 0;
     }
 
-    /// 先把旧布局（下载目录根部的压缩包加旁侧元数据）整理成每本归档一个文件夹，
-    /// 下面就只需按文件夹恢复。整理失败的保持原样，不影响其余归档的恢复。
-    try {
-      await ArchiveGalleryLayout.migrateLegacySidecars(downloadDirPath: downloadDir.path, metadataFileName: metadataFileName);
-    } catch (e, st) {
-      log.error('Migrate legacy archive sidecar metadata failed', e, st);
-    }
-
     int restoredCount = 0;
     await for (FileSystemEntity galleryDir in downloadDir.list()) {
+      if (galleryDir is File) {
+        String? migratedDirPath = await _migrateLegacySidecar(galleryDir.path);
+        if (migratedDirPath == null) {
+          continue;
+        }
+        galleryDir = Directory(migratedDirPath);
+      }
+
       File metadataFile = File(join(galleryDir.path, metadataFileName));
 
       /// metadata file does not exist
@@ -510,7 +510,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     final String existingPath = normalize(computeArchiveUnpackingPath(existingData));
     final String restoredPath = normalize(computeArchiveUnpackingPath(restoredArchive.copyWith(sanitizedTitle: Value(restoredSanitizedTitle))));
 
-    if (existingPath == restoredPath || !_unpackingDirectoryHasImage(restoredPath)) {
+    if (existingPath == restoredPath || !ArchiveGalleryLayout.hasReadablePages(restoredPath)) {
       return false;
     }
 
@@ -518,11 +518,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     /// writing metadata. Existing image bytes therefore take precedence when
     /// they are actually readable; only an existing directory without any image
     /// inside is treated as stale.
-    return !_unpackingDirectoryHasImage(existingPath);
-  }
-
-  bool _unpackingDirectoryHasImage(String directoryPath) {
-    return ArchiveGalleryLayout.hasReadablePages(directoryPath);
+    return !ArchiveGalleryLayout.hasReadablePages(existingPath);
   }
 
   /// Patch a stale archive's stored title in database, memory and its metadata
@@ -607,19 +603,21 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   /// 免解压归档的压缩包位置：先找归档文件夹里的，再找下载目录根部的。
   /// 根部的压缩包属于已完成的归档时顺手挪进文件夹，挪不动就先读原处的。
   Future<String?> _resolvePackedArchivePath(ArchiveDownloadedData archive) async {
-    String packedPath = ArchiveGalleryLayout.packedPathIn(computeArchiveUnpackingPath(archive));
-    if (File(packedPath).existsSync()) {
-      return packedPath;
+    String? packedPath = _existingPackedPath(archive);
+    if (packedPath == computePackingFileDownloadPath(archive) && archiveDownloadInfos[archive.gid]?.archiveStatus == ArchiveStatus.completed) {
+      return _moveDownloadedFileIntoFolder(archive);
     }
+    return packedPath;
+  }
 
-    String downloadedPath = computePackingFileDownloadPath(archive);
-    if (!File(downloadedPath).existsSync()) {
-      return null;
+  /// 免解压归档的压缩包现在在哪：先找归档文件夹里的，再找下载目录根部的，都没有返回 null。
+  String? _existingPackedPath(ArchiveDownloadedData archive) {
+    for (String path in [ArchiveGalleryLayout.packedPathIn(computeArchiveUnpackingPath(archive)), computePackingFileDownloadPath(archive)]) {
+      if (File(path).existsSync()) {
+        return path;
+      }
     }
-    if (archiveDownloadInfos[archive.gid]?.archiveStatus != ArchiveStatus.completed) {
-      return downloadedPath;
-    }
-    return _moveDownloadedFileIntoFolder(archive);
+    return null;
   }
 
   /// 先把元数据写进归档文件夹，再把下载目录根部的压缩包挪进去，返回之后应读取的路径。
@@ -627,16 +625,34 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     String downloadedPath = computePackingFileDownloadPath(archive);
     try {
       await _updateArchiveInfoInDisk(archive.gid);
+      await _deleteLegacySidecar(downloadedPath);
       await ComicArchiveHelper.closeArchive(downloadedPath);
       return await ArchiveGalleryLayout.adoptDownloadedFile(
-            downloadedPath: downloadedPath,
-            galleryDirPath: computeArchiveUnpackingPath(archive),
-            metadataFileName: metadataFileName,
-          ) ??
-          downloadedPath;
+        downloadedPath: downloadedPath,
+        galleryDirPath: computeArchiveUnpackingPath(archive),
+        metadataFileName: metadataFileName,
+      );
     } catch (e, st) {
       log.error('Move archive into its folder failed, gid: ${archive.gid}', e, st);
       return downloadedPath;
+    }
+  }
+
+  /// 旧布局兼容，删除条件见 [ArchiveGalleryLayout] 的「旧布局兼容」一节。
+  Future<String?> _migrateLegacySidecar(String path) async {
+    try {
+      return await ArchiveGalleryLayout.migrateLegacySidecar(sidecarPath: path, metadataFileName: metadataFileName);
+    } catch (e, st) {
+      log.error('Migrate legacy archive sidecar failed: $path', e, st);
+      return null;
+    }
+  }
+
+  /// 旧布局兼容，删除条件见 [ArchiveGalleryLayout] 的「旧布局兼容」一节。
+  Future<void> _deleteLegacySidecar(String downloadedPath) async {
+    File sidecar = File(ArchiveGalleryLayout.legacySidecarPathFor(downloadedPath, metadataFileName));
+    if (await sidecar.exists()) {
+      await sidecar.delete();
     }
   }
 
@@ -708,12 +724,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     if (ArchiveGalleryLayout.hasUnpackedImages(galleryDirPath)) {
       return galleryDirPath;
     }
-    for (String path in [ArchiveGalleryLayout.packedPathIn(galleryDirPath), computePackingFileDownloadPath(archive)]) {
-      if (File(path).existsSync()) {
-        return path;
-      }
-    }
-    return galleryDirPath;
+    return _existingPackedPath(archive) ?? galleryDirPath;
   }
 
   void _sortArchives() {
@@ -1426,12 +1437,6 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     }
 
     await file.writeAsString(jsonEncode(archive.toJson()));
-
-    /// 元数据已写进归档文件夹，旧布局留在压缩包旁的那份随之作废。
-    File legacySidecar = File('${computePackingFileDownloadPath(archive)}.$metadataFileName');
-    if (await legacySidecar.exists()) {
-      await legacySidecar.delete();
-    }
   }
 
   Future<void> _updateArchiveInfoInDisk(int gid) async {
@@ -1455,10 +1460,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     if (await file.exists()) {
       await file.delete();
     }
-    File sidecar = File('${file.path}.$metadataFileName');
-    if (await sidecar.exists()) {
-      await sidecar.delete();
-    }
+    await _deleteLegacySidecar(file.path);
     return;
   }
 
