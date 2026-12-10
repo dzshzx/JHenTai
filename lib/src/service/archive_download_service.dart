@@ -605,7 +605,11 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   Future<String?> _resolvePackedArchivePath(ArchiveDownloadedData archive) async {
     String? packedPath = _existingPackedPath(archive);
     if (packedPath == computePackingFileDownloadPath(archive) && archiveDownloadInfos[archive.gid]?.archiveStatus == ArchiveStatus.completed) {
-      return _moveDownloadedFileIntoFolder(archive);
+      try {
+        return await _moveDownloadedFileIntoFolder(archive);
+      } catch (e, st) {
+        log.error('Save archive metadata before moving failed, gid: ${archive.gid}', e, st);
+      }
     }
     return packedPath;
   }
@@ -621,31 +625,48 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   /// 先把元数据写进归档文件夹，再把下载目录根部的压缩包挪进去，返回之后应读取的路径。
+  /// 写元数据失败时抛出异常；压缩包挪不动只记日志，留在根部照常读取。
   Future<String> _moveDownloadedFileIntoFolder(ArchiveDownloadedData archive) async {
     String downloadedPath = computePackingFileDownloadPath(archive);
+    await _updateArchiveInfoInDisk(archive.gid);
+    await _deleteLegacySidecar(downloadedPath);
+    return _adoptDownloadedFile(downloadedPath, computeArchiveUnpackingPath(archive));
+  }
+
+  Future<String> _adoptDownloadedFile(String downloadedPath, String galleryDirPath) async {
     try {
-      await _updateArchiveInfoInDisk(archive.gid);
-      await _deleteLegacySidecar(downloadedPath);
       await ComicArchiveHelper.closeArchive(downloadedPath);
       return await ArchiveGalleryLayout.adoptDownloadedFile(
         downloadedPath: downloadedPath,
-        galleryDirPath: computeArchiveUnpackingPath(archive),
+        galleryDirPath: galleryDirPath,
         metadataFileName: metadataFileName,
       );
-    } catch (e, st) {
-      log.error('Move archive into its folder failed, gid: ${archive.gid}', e, st);
+    } catch (e) {
+      log.warning('Move archive into its folder failed, keep it at $downloadedPath', e, true);
       return downloadedPath;
     }
   }
 
   /// 旧布局兼容，删除条件见 [ArchiveGalleryLayout] 的「旧布局兼容」一节。
   Future<String?> _migrateLegacySidecar(String path) async {
+    String? downloadedPath = ArchiveGalleryLayout.downloadedPathForLegacySidecar(path, metadataFileName);
+    if (downloadedPath == null) {
+      return null;
+    }
+
+    String? galleryDirPath;
     try {
-      return await ArchiveGalleryLayout.migrateLegacySidecar(sidecarPath: path, metadataFileName: metadataFileName);
+      galleryDirPath = await ArchiveGalleryLayout.migrateLegacySidecar(sidecarPath: path, metadataFileName: metadataFileName);
     } catch (e, st) {
       log.error('Migrate legacy archive sidecar failed: $path', e, st);
       return null;
     }
+    if (galleryDirPath == null) {
+      return null;
+    }
+
+    await _adoptDownloadedFile(downloadedPath, galleryDirPath);
+    return galleryDirPath;
   }
 
   /// 旧布局兼容，删除条件见 [ArchiveGalleryLayout] 的「旧布局兼容」一节。
@@ -1233,6 +1254,10 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
     if (downloadSetting.readArchiveWithoutUnpacking.isTrue) {
       String packingPath = computePackingFileDownloadPath(archive);
+      if (!File(packingPath).existsSync()) {
+        /// 上次已把压缩包挪进文件夹，还没来得及标记完成就中断了。
+        packingPath = ArchiveGalleryLayout.packedPathIn(computeArchiveUnpackingPath(archive));
+      }
       log.info('Verifying archive for direct reading (no unpack): ${archive.title}, original: ${archive.isOriginal}');
 
       bool valid = false;
@@ -1251,6 +1276,10 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         await archiveDownloadInfo.downloadTask?.dispose();
         archiveDownloadInfo.downloadTask = null;
         await _deletePackingFileInDisk(archive);
+        if (packingPath != computePackingFileDownloadPath(archive)) {
+          await ComicArchiveHelper.closeArchive(packingPath);
+          await File(packingPath).delete();
+        }
         return pauseDownloadArchive(archive.gid);
       }
 

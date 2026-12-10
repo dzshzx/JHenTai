@@ -56,12 +56,8 @@ class ArchiveGalleryLayout {
       return downloadedPath;
     }
 
-    /// 刚下载并校验过的压缩包优先；文件夹里残留的旧压缩包（例如上次删除没删干净）作废。
-    /// Windows 上改名遇到已存在的目标会失败，所以先删。
-    if (await target.exists()) {
-      await target.delete();
-    }
-
+    /// 刚下载并校验过的压缩包优先：文件夹里残留的旧压缩包（例如上次删除没删干净）由改名直接覆盖，
+    /// 不先删，改名失败时旧文件仍在。
     try {
       await source.rename(targetPath);
     } on FileSystemException {
@@ -84,6 +80,16 @@ class ArchiveGalleryLayout {
 
   static String legacySidecarPathFor(String downloadedPath, String metadataFileName) => '$downloadedPath.$metadataFileName';
 
+  /// [legacySidecarPathFor] 的反向：由旁侧文件路径得到它对应的根部压缩包路径；不是旁侧文件时返回 null。
+  static String? downloadedPathForLegacySidecar(String sidecarPath, String metadataFileName) {
+    final String suffix = '.$metadataFileName';
+    if (!sidecarPath.endsWith('.zip$suffix')) {
+      return null;
+    }
+    final String downloadedPath = sidecarPath.substring(0, sidecarPath.length - suffix.length);
+    return galleryDirForDownloadedFile(downloadedPath) == null ? null : downloadedPath;
+  }
+
   /// 由下载目录根部的压缩包文件名推出它所属的文件夹路径；文件名不符合下载命名时返回 null。
   static String? galleryDirForDownloadedFile(String downloadedPath) {
     final String name = p.basename(downloadedPath);
@@ -94,44 +100,28 @@ class ArchiveGalleryLayout {
     return p.join(p.dirname(downloadedPath), '$_galleryDirPrefix$rest');
   }
 
-  /// 把一个旧布局旁侧文件整理成新布局：旁侧元数据挪成文件夹里的元数据，再把压缩包挪进文件夹。
-  /// 返回整理后的文件夹路径；[sidecarPath] 不是旧布局旁侧文件时返回 null。
+  /// 把一个旧布局旁侧文件挪成归档文件夹里的元数据，返回文件夹路径。之后由调用方关闭读取会话、
+  /// 用 [adoptDownloadedFile] 把压缩包挪进去。
   ///
-  /// 根部压缩包已不在的旁侧文件属于残留，删除后返回 null。文件夹里已有元数据时以文件夹里的为准。
-  /// 压缩包挪不动时仍返回文件夹路径：元数据已在文件夹里，压缩包留在根部照常读取，读取时再挪。
-  /// 处理元数据失败时抛出异常。重复调用结果相同。
+  /// [sidecarPath] 不是旁侧文件，或对应的根部压缩包不在（可能只是暂时移走），都不动并返回 null。
+  /// 文件夹里已有元数据时以文件夹里的为准，旁侧文件删除。失败时抛出异常。重复调用结果相同。
   static Future<String?> migrateLegacySidecar({
     required String sidecarPath,
     required String metadataFileName,
   }) async {
-    final String suffix = '.$metadataFileName';
-    if (!sidecarPath.endsWith('.zip$suffix')) {
+    final String? downloadedPath = downloadedPathForLegacySidecar(sidecarPath, metadataFileName);
+    if (downloadedPath == null || !await File(downloadedPath).exists()) {
       return null;
     }
-    final String downloadedPath = sidecarPath.substring(0, sidecarPath.length - suffix.length);
-    final String? galleryDirPath = galleryDirForDownloadedFile(downloadedPath);
-    if (galleryDirPath == null) {
-      return null;
-    }
-
-    final File sidecar = File(sidecarPath);
-    if (!await File(downloadedPath).exists()) {
-      await sidecar.delete();
-      return null;
-    }
+    final String galleryDirPath = galleryDirForDownloadedFile(downloadedPath)!;
 
     await Directory(galleryDirPath).create(recursive: true);
+    final File sidecar = File(sidecarPath);
     final File metadata = File(p.join(galleryDirPath, metadataFileName));
     if (await metadata.exists()) {
       await sidecar.delete();
     } else {
       await sidecar.rename(metadata.path);
-    }
-
-    try {
-      await adoptDownloadedFile(downloadedPath: downloadedPath, galleryDirPath: galleryDirPath, metadataFileName: metadataFileName);
-    } on FileSystemException {
-      /// 见上方说明：压缩包留在根部。
     }
     return galleryDirPath;
   }
