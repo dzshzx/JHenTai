@@ -30,7 +30,7 @@ android {
 
     externalNativeBuild {
         cmake {
-            path "../src/CMakeLists.txt"
+            path "../ios/native_src/CMakeLists.txt"
         }
     }
 

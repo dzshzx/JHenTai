@@ -10,10 +10,10 @@ Pod::Spec.new do |s|
 
   s.source_files = [
     'Classes/**/*.{h,m}',
-    'src/comic_archive_capi.{h,c}',
-    'src/third_party/config.h',
-    'src/third_party/libarchive/*.{h,c}',
-    'src/third_party/liblzma/**/*.{h,c}',
+    'native_src/comic_archive_capi.{h,c}',
+    'native_src/third_party/config.h',
+    'native_src/third_party/libarchive/*.{h,c}',
+    'native_src/third_party/liblzma/**/*.{h,c}',
   ]
   s.public_header_files = 'Classes/**/*.h'
   s.dependency 'Flutter'
@@ -25,18 +25,18 @@ Pod::Spec.new do |s|
     'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) HAVE_CONFIG_H=1 LIBARCHIVE_STATIC=1',
     'GCC_WARN_INHIBIT_ALL_WARNINGS' => 'YES',
     'HEADER_SEARCH_PATHS' => [
-      '"$(PODS_TARGET_SRCROOT)/src"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/libarchive"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/api"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/common_inc"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/common"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/check"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/lz"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/rangecoder"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/lzma"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/delta"',
-      '"$(PODS_TARGET_SRCROOT)/src/third_party/liblzma/simple"',
+      '"$(PODS_TARGET_SRCROOT)/native_src"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/libarchive"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/api"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/common_inc"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/common"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/check"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/lz"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/rangecoder"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/lzma"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/delta"',
+      '"$(PODS_TARGET_SRCROOT)/native_src/third_party/liblzma/simple"',
     ].join(' '),
   }
 end
