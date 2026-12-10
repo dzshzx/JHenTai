@@ -147,7 +147,7 @@ mixin ArchiveDownloadPageLogicMixin on GetxController
     }
 
     if (readSetting.useThirdPartyViewer.isTrue && readSetting.thirdPartyViewerPath.value != null) {
-      openThirdPartyViewer(archiveDownloadService.computeArchiveUnpackingPath(archive));
+      openThirdPartyViewer(archiveDownloadService.computeThirdPartyViewerPath(archive));
     } else {
       toRoute(Routes.read, arguments: await buildArchiveReadPageInfo(archive));
     }

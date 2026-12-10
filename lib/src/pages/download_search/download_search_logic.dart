@@ -288,7 +288,7 @@ class DownloadSearchLogic extends GetxController with UpdateGlobalGalleryStatusL
 
     if (readSetting.useThirdPartyViewer.isTrue && readSetting.thirdPartyViewerPath.value != null) {
       ArchiveDownloadedData archiveData = archiveDownloadService.archives.firstWhere((a) => a.gid == archive.gid);
-      openThirdPartyViewer(archiveDownloadService.computeArchiveUnpackingPath(archiveData));
+      openThirdPartyViewer(archiveDownloadService.computeThirdPartyViewerPath(archiveData));
     } else {
       String? string = await localConfigService.read(configKey: ConfigEnum.readIndexRecord, subConfigKey: archive.gid.toString());
       int readIndexRecord = (string == null ? 0 : (int.tryParse(string) ?? 0));
