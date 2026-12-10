@@ -98,13 +98,30 @@ void main() {
       expect(ComicArchivePathUtil.isSupportedArchivePath('/tmp/book.jpg'), isFalse);
     });
 
-    test('filters macOS junk and non-image files and strips traversal segments', () {
+    test('filters macOS junk and non-image files and resolves traversal segments', () {
       expect(ComicArchivePathUtil.normalizeEntryPath('../../vol1/./01.jpg'), 'vol1/01.jpg');
+      expect(ComicArchivePathUtil.normalizeEntryPath('a/b/../01.jpg'), 'a/01.jpg');
       expect(ComicArchivePathUtil.isDisplayableImageEntry('__MACOSX/vol1/._1.jpg'), isFalse);
       expect(ComicArchivePathUtil.isDisplayableImageEntry('vol1/._1.jpg'), isFalse);
       expect(ComicArchivePathUtil.isDisplayableImageEntry('vol1/ComicInfo.xml'), isFalse);
       expect(ComicArchivePathUtil.isDisplayableImageEntry('vol1/01.jpg'), isTrue);
       expect(ComicArchivePathUtil.isDisplayableImageEntry('vol1/02.WEBP'), isTrue);
+    });
+
+    test('preserves Shift-JIS filenames whose trail byte is 0x5C (表/十/ソ/表紙)', () {
+      // Shift-JIS bytes: 表=95 5C, 十=8F 5C, ソ=83 5C, 表紙=95 5C 8E 86
+      final samples = <Uint8List>[
+        Uint8List.fromList([0x95, 0x5C, 0x2E, 0x6A, 0x70, 0x67]),
+        Uint8List.fromList([0x8F, 0x5C, 0x2E, 0x6A, 0x70, 0x67]),
+        Uint8List.fromList([0x83, 0x5C, 0x2E, 0x6A, 0x70, 0x67]),
+        Uint8List.fromList([0x95, 0x5C, 0x8E, 0x86, 0x2E, 0x6A, 0x70, 0x67]),
+      ];
+      for (final raw in samples) {
+        final decoded = ComicArchivePathUtil.decodeEntryName(raw);
+        final normalized = ComicArchivePathUtil.normalizeEntryPath(decoded);
+        expect(normalized.contains('/'), isFalse, reason: '0x5C trail byte must not split into fake directory: $normalized');
+        expect(ComicArchivePathUtil.isDisplayableImageEntry(normalized), isTrue, reason: 'Must retain .jpg extension: $normalized');
+      }
     });
 
     test('sorts pages in natural order', () {
@@ -170,6 +187,33 @@ void main() {
         () => ComicArchiveSession.open(enc.path),
         throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.passwordRequired)),
       );
+
+      // Truncated CD (totalEntries=5, cdSize=0) must throw corrupted, not empty list
+      final eocdOnly = ByteData(22)
+        ..setUint32(0, 0x06054b50, Endian.little)
+        ..setUint16(8, 5, Endian.little)
+        ..setUint16(10, 5, Endian.little)
+        ..setUint32(12, 0, Endian.little)
+        ..setUint32(16, 0, Endian.little);
+      final truncCd = File('${tempDir.path}/trunc_cd.zip')..writeAsBytesSync(eocdOnly.buffer.asUint8List());
+      expect(
+        () => FastZipArchiveReader.open(truncCd.path),
+        throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.corrupted)),
+      );
+
+      // Streaming deflate bomb guard must abort before allocating full output
+      final bombData = Uint8List(512 * 1024); // compresses to < 1 KiB
+      final bombZip = _buildRawZip([
+        (rawName: Uint8List.fromList(utf8.encode('bomb.jpg')), data: bombData, method: 8, flags: 0x800),
+      ]);
+      final bombFile = File('${tempDir.path}/bomb.cbz')..writeAsBytesSync(bombZip);
+      expect(
+        () => ComicArchiveWorker.instance.readPage(bombFile.path, 0, maxBytes: 4096),
+        throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.entryTooLarge)),
+      );
+      // Concurrent read with larger maxBytes must not collide with smaller maxBytes dedup key
+      final full = await ComicArchiveWorker.instance.readPage(bombFile.path, 0, maxBytes: 1024 * 1024);
+      expect(full.length, bombData.length);
     });
   });
 
@@ -243,6 +287,33 @@ void main() {
         expect(
           () => ComicArchiveWorker.instance.listImages(encHeader7z, passphrase: 'secret123'),
           throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.unsupportedEncryption)),
+        );
+
+        // 6. CJK UTF-8 filenames in 7z must survive regardless of process C locale
+        final cjkDir = Directory('${tempDir.path}/cjk_raw')..createSync();
+        Directory('${cjkDir.path}/中文目录').createSync();
+        Directory('${cjkDir.path}/日本語').createSync();
+        File('${cjkDir.path}/01.jpg').writeAsBytesSync(p1);
+        File('${cjkDir.path}/中文目录/第1話.jpg').writeAsBytesSync(p2);
+        File('${cjkDir.path}/日本語/ページ02.png').writeAsBytesSync(p10);
+        final cjk7z = '${tempDir.path}/cjk.cb7';
+        expect(Process.runSync('7z', ['a', '-t7z', cjk7z, '.'], workingDirectory: cjkDir.path).exitCode, 0);
+        final cjkEntries = await ComicArchiveWorker.instance.listImages(cjk7z);
+        expect(cjkEntries.length, 3);
+        expect(cjkEntries.map((e) => e.name).toSet(), {'01.jpg', '中文目录/第1話.jpg', '日本語/ページ02.png'});
+
+        // 7. Exact max_bytes boundary must succeed, max_bytes - 1 must fail with entryTooLarge
+        final exactBytes = await ComicArchiveWorker.instance.readPage(solid7z, 0, maxBytes: p1.length);
+        expect(exactBytes, p1);
+        expect(
+          () => ComicArchiveWorker.instance.readPage(solid7z, 0, maxBytes: p1.length - 1),
+          throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.entryTooLarge)),
+        );
+
+        // 8. Missing native archive reports ioError (not corrupted)
+        expect(
+          () => ComicArchiveWorker.instance.listImages('${tempDir.path}/missing.cb7'),
+          throwsA(isA<ComicArchiveException>().having((e) => e.code, 'code', ComicArchiveErrorCode.ioError)),
         );
       },
     );

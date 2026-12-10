@@ -392,11 +392,25 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
     int restoredCount = 0;
     await for (FileSystemEntity galleryDir in downloadDir.list()) {
-      File metadataFile = File(join(galleryDir.path, metadataFileName));
+      final bool isPackedSidecar =
+          galleryDir is File && galleryDir.path.endsWith('.zip.$metadataFileName');
+      File metadataFile;
+      if (isPackedSidecar) {
+        final String packedZipPath = galleryDir.path.substring(
+          0,
+          galleryDir.path.length - (metadataFileName.length + 1),
+        );
+        if (!await File(packedZipPath).exists()) {
+          continue;
+        }
+        metadataFile = galleryDir;
+      } else {
+        metadataFile = File(join(galleryDir.path, metadataFileName));
 
-      /// metadata file does not exist
-      if (!await metadataFile.exists()) {
-        continue;
+        /// metadata file does not exist
+        if (!await metadataFile.exists()) {
+          continue;
+        }
       }
 
       Map metadata = jsonDecode(metadataFile.readAsStringSync());
@@ -426,12 +440,14 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       /// and restoring one of those files with the newer byte-based rule (issue
       /// #823) can store a title that points at a directory which never existed.
       /// Reconcile the title to the real on-disk directory in both cases.
-      final String restoredSanitizedTitle = DownloadPathResolver.resolveArchiveSanitizedTitleForRestore(
-        gid: archive.gid,
-        rawTitle: archive.title,
-        persistedSanitizedTitle: archive.sanitizedTitle,
-        archiveDirectoryPath: galleryDir.path,
-      );
+      final String restoredSanitizedTitle = isPackedSidecar
+          ? (archive.sanitizedTitle ?? _computeSanitizedArchiveTitle(archive.title, archive.gid))
+          : DownloadPathResolver.resolveArchiveSanitizedTitleForRestore(
+              gid: archive.gid,
+              rawTitle: archive.title,
+              persistedSanitizedTitle: archive.sanitizedTitle,
+              archiveDirectoryPath: galleryDir.path,
+            );
 
       final ArchiveDownloadInfo? existingInfo = archiveDownloadInfos[archive.gid];
       if (existingInfo != null) {
@@ -1190,6 +1206,8 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         return pauseDownloadArchive(archive.gid);
       }
 
+      await _saveArchiveInfoInDisk(archive);
+
       await _updateArchiveStatus(archive.gid, ArchiveStatus.completed);
       _tryWakeWaitingTasks();
       return;
@@ -1365,7 +1383,14 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   // DISK
 
   Future<void> _saveArchiveInfoInDisk(ArchiveDownloadedData archive) async {
-    File file = File(join(computeArchiveUnpackingPath(archive), metadataFileName));
+    Directory unpackingDir = Directory(computeArchiveUnpackingPath(archive));
+    String packingPath = computePackingFileDownloadPath(archive);
+    File file;
+    if (!unpackingDir.existsSync() && File(packingPath).existsSync()) {
+      file = File('$packingPath.$metadataFileName');
+    } else {
+      file = File(join(unpackingDir.path, metadataFileName));
+    }
     if (!await file.exists()) {
       await file.create(recursive: true);
     }
@@ -1393,6 +1418,10 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     await ComicArchiveHelper.closeArchive(file.path);
     if (await file.exists()) {
       await file.delete();
+    }
+    File sidecar = File('${file.path}.$metadataFileName');
+    if (await sidecar.exists()) {
+      await sidecar.delete();
     }
     return;
   }

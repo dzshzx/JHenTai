@@ -185,6 +185,8 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
                 ComicArchiveHelper.loadArchiveCover(entity.path).then((cover) {
                   if (cover != null) {
                     result.isLegalNestedGalleryDir = true;
+                    (path2SubDir[parentPath] ??= []).addIfNotExists(directory.path);
+                    path2SubDir[parentPath]!.sort((a, b) => FileUtil.naturalCompare(basenameWithoutExtension(a), basenameWithoutExtension(b)));
                     _initArchiveGalleryInfoInMemory(entity, cover, directory.path);
                   }
                 }),

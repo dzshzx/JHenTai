@@ -429,7 +429,7 @@ default_iconv_charset(const char *charset) {
 #elif HAVE_NL_LANGINFO
 	return nl_langinfo(CODESET);
 #else
-	return "";
+	return "UTF-8";
 #endif
 }
 

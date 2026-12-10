@@ -101,7 +101,7 @@ class ComicArchiveWorker {
     String? passphrase,
     int maxBytes = FastZipArchiveReader.defaultMaxEntryBytes,
   }) {
-    final dedupKey = '$path\x00${passphrase ?? ''}\x00$pageIndex';
+    final dedupKey = '$path\x00${passphrase ?? ''}\x00$pageIndex\x00$maxBytes';
     final existing = _inflightReads[dedupKey];
     if (existing != null) return existing;
 

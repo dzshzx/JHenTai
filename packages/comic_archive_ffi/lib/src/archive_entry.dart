@@ -98,12 +98,16 @@ class ComicArchivePathUtil {
     return zipExtensions.contains(extensionOf(path));
   }
 
-  /// Normalize an archive entry path and strip unsafe traversal segments.
+  /// Normalize an archive entry path and resolve traversal segments safely.
   static String normalizeEntryPath(String rawPath) {
     final replaced = rawPath.replaceAll('\\', '/');
     final parts = <String>[];
     for (final seg in replaced.split('/')) {
-      if (seg.isEmpty || seg == '.' || seg == '..') continue;
+      if (seg.isEmpty || seg == '.') continue;
+      if (seg == '..') {
+        if (parts.isNotEmpty) parts.removeLast();
+        continue;
+      }
       parts.add(seg);
     }
     return parts.join('/');
@@ -127,23 +131,36 @@ class ComicArchivePathUtil {
   }
 
   /// Decode raw entry name bytes with UTF-8 first, falling back to lossless
-  /// Latin-1 / ASCII-preserving representation so legacy Shift-JIS / GBK ZIPs
-  /// never drop entries or lose their image extension.
+  /// representation that escapes double-byte Shift-JIS/GBK trail bytes (such
+  /// as 0x5C in "表" / "十" / "ソ") so they are never mistaken for path
+  /// separators.
   static String decodeEntryName(Uint8List rawBytes) {
     if (rawBytes.isEmpty) return '';
     try {
       return utf8.decode(rawBytes, allowMalformed: false);
     } catch (_) {
-      // Preserve ASCII segments (slashes, numbers, extensions) deterministically
-      // while escaping non-ASCII bytes so natural sorting and extension checks work.
       final sb = StringBuffer();
-      for (final b in rawBytes) {
+      int i = 0;
+      while (i < rawBytes.length) {
+        final b = rawBytes[i];
+        if (b >= 0x81 && i + 1 < rawBytes.length) {
+          final b2 = rawBytes[i + 1];
+          if (b2 >= 0x40 && b2 <= 0xfe && b2 != 0x7f) {
+            sb.write('%');
+            sb.write(b.toRadixString(16).padLeft(2, '0'));
+            sb.write('%');
+            sb.write(b2.toRadixString(16).padLeft(2, '0'));
+            i += 2;
+            continue;
+          }
+        }
         if (b >= 0x20 && b < 0x7f) {
           sb.writeCharCode(b);
         } else {
           sb.write('%');
           sb.write(b.toRadixString(16).padLeft(2, '0'));
         }
+        i++;
       }
       return sb.toString();
     }

@@ -164,8 +164,13 @@ CA_EXPORT int32_t ca_list_entries(
       cap = new_cap;
     }
 
-    const char* name = archive_entry_pathname(entry);
-    if (!name) name = archive_entry_pathname_utf8(entry);
+    /* Prefer locale-independent UTF-8 pathname so CJK names in 7z/UTF-8 ZIP
+     * are never lost under default "C" locale; fall back to raw pathname bytes
+     * for legacy non-UTF-8 archives (e.g. Shift-JIS / GBK ZIP). */
+    const char* name = archive_entry_pathname_utf8(entry);
+    if (!name || name[0] == '\0') {
+      name = archive_entry_pathname(entry);
+    }
     size_t nlen = name ? strlen(name) : 0;
     uint8_t* name_copy = (uint8_t*)malloc(nlen + 1);
     if (!name_copy) {
@@ -263,14 +268,27 @@ CA_EXPORT int32_t ca_read_entry(
   }
 
   while (1) {
-    if (cap - total < 65536) {
-      int64_t new_cap = cap * 2;
-      if (new_cap > max_bytes) new_cap = max_bytes;
-      if (new_cap <= total) {
+    if (total == max_bytes) {
+      /* Probe 1 byte to distinguish exact-limit EOF from actual overflow. */
+      uint8_t probe = 0;
+      la_ssize_t pn = archive_read_data(ca->stream, &probe, 1);
+      if (pn == 0) break;
+      if (pn < 0) {
+        set_err(err_buf, err_len, archive_error_string(ca->stream));
         free(buf);
-        set_err(err_buf, err_len, "decompressed size exceeds max allowed limit");
-        return -7;
+        archive_read_free(ca->stream);
+        ca->stream = NULL;
+        ca->cursor = -1;
+        return -9;
       }
+      free(buf);
+      set_err(err_buf, err_len, "decompressed size exceeds max allowed limit");
+      return -7;
+    }
+
+    if (cap - total < 65536 && cap < max_bytes) {
+      int64_t new_cap = cap * 2;
+      if (new_cap > max_bytes || new_cap < cap) new_cap = max_bytes;
       uint8_t* grown = (uint8_t*)realloc(buf, (size_t)new_cap);
       if (!grown) {
         free(buf);

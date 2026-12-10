@@ -539,7 +539,22 @@ abstract class BaseLayoutLogic extends GetxController with GetTickerProviderStat
   }
 
   /// Copy an archive-mode image file to clipboard.
-  void copyArchiveImageFile(int index) {
+  Future<void> copyArchiveImageFile(int index) async {
+    final archiveRef = readPageState.images[index]?.archiveRef;
+    if (archiveRef != null) {
+      final Uint8List bytes = await archiveRef.readBytes();
+      if (GetPlatform.isDesktop) {
+        final String fileName = basename(archiveRef.entryName);
+        final File tempFile = File(join(downloadSetting.tempDownloadPath.value, 'copy_${DateTime.now().microsecondsSinceEpoch}_$fileName'));
+        await tempFile.writeAsBytes(bytes);
+        await Pasteboard.writeFiles([tempFile.path]);
+      } else {
+        await Pasteboard.writeImage(bytes);
+      }
+      toast('hasCopiedToClipboard'.tr);
+      return;
+    }
+
     if (GetPlatform.isDesktop) {
       Pasteboard.writeFiles([_getArchiveImageAbsolutePath(index)]).then((_) => toast('hasCopiedToClipboard'.tr));
     } else {

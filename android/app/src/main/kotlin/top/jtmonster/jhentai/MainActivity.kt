@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.KeyEvent
 import androidx.core.view.WindowCompat
@@ -12,12 +14,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     private var interceptVolumeEvent = false
     private lateinit var volumeMethodChannel: MethodChannel
     private var externalArchiveChannel: MethodChannel? = null
     private var pendingExternalArchive: Map<String, String>? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val supportedArchiveExtensions = setOf(
         ".zip", ".cbz", ".rar", ".cbr", ".7z", ".cb7", ".tar", ".cbt"
@@ -68,31 +73,55 @@ class MainActivity : FlutterFragmentActivity() {
             splashScreen.setOnExitAnimationListener { splashScreenView -> splashScreenView.remove() }
         }
 
+        // Intercept archive ACTION_VIEW before super.onCreate so third-party
+        // ReceiveSharingIntentPlugin does not duplicate-copy the file on the UI thread.
+        val archiveIntent = extractArchiveIntent(intent)
+        if (archiveIntent != null) {
+            setIntent(Intent(Intent.ACTION_MAIN))
+        }
+
         super.onCreate(savedInstanceState)
-        cleanupOldExternalArchiveCache()
-        handleArchiveIntent(intent, isColdStart = true)
+        ioExecutor.execute { cleanupStaleExternalArchiveCache() }
+        if (archiveIntent != null) {
+            dispatchArchiveIntentAsync(archiveIntent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
+        val archiveIntent = extractArchiveIntent(intent)
+        if (archiveIntent != null) {
+            super.onNewIntent(Intent(Intent.ACTION_MAIN))
+            dispatchArchiveIntentAsync(archiveIntent)
+            return
+        }
         super.onNewIntent(intent)
         setIntent(intent)
-        handleArchiveIntent(intent, isColdStart = false)
     }
 
-    private fun handleArchiveIntent(intent: Intent?, isColdStart: Boolean) {
+    private fun extractArchiveIntent(intent: Intent?): Intent? {
         if (intent == null || intent.action != Intent.ACTION_VIEW) {
-            return
+            return null
         }
-        val uri: Uri = intent.data ?: return
+        val uri: Uri = intent.data ?: return null
         if (uri.scheme != "content" && uri.scheme != "file") {
-            return
+            return null
         }
+        return Intent(intent)
+    }
 
-        val payload = resolveExternalArchive(uri, intent.type) ?: return
-        if (isColdStart || externalArchiveChannel == null) {
-            pendingExternalArchive = payload
-        } else {
-            externalArchiveChannel?.invokeMethod("openArchive", payload)
+    private fun dispatchArchiveIntentAsync(archiveIntent: Intent) {
+        val uri = archiveIntent.data ?: return
+        val mimeType = archiveIntent.type
+        ioExecutor.execute {
+            val payload = resolveExternalArchive(uri, mimeType) ?: return@execute
+            mainHandler.post {
+                val channel = externalArchiveChannel
+                if (channel == null) {
+                    pendingExternalArchive = payload
+                } else {
+                    channel.invokeMethod("openArchive", payload)
+                }
+            }
         }
     }
 
@@ -111,7 +140,7 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
 
-        // content:// URI: stream to temporary cache dir without copying to download dir
+        // content:// URI: stream to temporary cache dir off the UI thread
         val displayName = queryDisplayName(uri) ?: inferFallbackFileName(mimeType) ?: return null
         val lower = displayName.lowercase()
         val finalName = if (supportedArchiveExtensions.any { lower.endsWith(it) }) {
@@ -169,11 +198,15 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun cleanupOldExternalArchiveCache() {
+    private fun cleanupStaleExternalArchiveCache() {
         try {
             val dir = File(cacheDir, "external_archives")
-            if (dir.exists()) {
-                dir.listFiles()?.forEach { it.delete() }
+            if (!dir.exists()) return
+            val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+            dir.listFiles()?.forEach { file ->
+                if (file.lastModified() < cutoff) {
+                    file.delete()
+                }
             }
         } catch (_: Exception) {
         }
@@ -200,6 +233,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         volumeMethodChannel.setMethodCallHandler(null)
         externalArchiveChannel?.setMethodCallHandler(null)
+        ioExecutor.shutdown()
         super.onDestroy()
     }
 }

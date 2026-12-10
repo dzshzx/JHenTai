@@ -95,8 +95,17 @@ class ComicArchiveSession {
         );
         _native = native;
         imageEntries = native.imageEntries;
+        final matched = imageEntries.where((e) => e.name == entry.name);
+        final target = matched.isNotEmpty
+            ? matched.first
+            : (pageIndex < imageEntries.length
+                ? imageEntries[pageIndex]
+                : throw ComicArchiveException(
+                    ComicArchiveErrorCode.corrupted,
+                    'Entry ${entry.name} missing after native fallback',
+                  ));
         return native.readByRawIndex(
-          imageEntries[pageIndex].rawIndex,
+          target.rawIndex,
           maxBytes: maxBytes,
           hasPassphrase: passphrase != null && passphrase!.isNotEmpty,
         );

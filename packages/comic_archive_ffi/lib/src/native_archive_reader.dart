@@ -126,7 +126,13 @@ class _NativeBindings {
       return ffi.DynamicLibrary.open(overridePath);
     }
     if (Platform.isIOS || Platform.isMacOS) {
-      return ffi.DynamicLibrary.process();
+      try {
+        return ffi.DynamicLibrary.open(
+          'comic_archive_ffi.framework/comic_archive_ffi',
+        );
+      } catch (_) {
+        return ffi.DynamicLibrary.process();
+      }
     }
     if (Platform.isAndroid || Platform.isLinux) {
       return ffi.DynamicLibrary.open('libcomic_archive_ffi.so');
@@ -251,6 +257,12 @@ class NativeArchiveReader {
     final cached = _lruCache.remove(rawIndex);
     if (cached != null) {
       _lruCache[rawIndex] = cached;
+      if (cached.length > maxBytes) {
+        throw ComicArchiveException(
+          ComicArchiveErrorCode.entryTooLarge,
+          'Cached entry exceeds $maxBytes bytes limit',
+        );
+      }
       return cached;
     }
 
@@ -329,7 +341,16 @@ class NativeArchiveReader {
     required bool hasPassphrase,
   }) {
     final lower = msg.toLowerCase();
-    if (lower.contains('header is encrypted')) {
+    if (lower.contains('failed to open') ||
+        lower.contains('no such file') ||
+        lower.contains('permission denied')) {
+      return ComicArchiveException(ComicArchiveErrorCode.ioError, msg);
+    }
+    if (lower.contains('header is encrypted') ||
+        lower.contains('encryption is not supported') ||
+        lower.contains('encryption support unavailable') ||
+        lower.contains('decryption is unsupported') ||
+        lower.contains('file content is encrypted')) {
       return ComicArchiveException(
         ComicArchiveErrorCode.unsupportedEncryption,
         msg,
@@ -343,7 +364,10 @@ class NativeArchiveReader {
         msg,
       );
     }
-    if (lower.contains('incorrect') && lower.contains('decryp')) {
+    if (hasPassphrase &&
+        (lower.contains('incorrect') ||
+            lower.contains('bad crc') ||
+            lower.contains('decompression failed'))) {
       return ComicArchiveException(ComicArchiveErrorCode.wrongPassword, msg);
     }
     if (lower.contains('exceeds max')) {

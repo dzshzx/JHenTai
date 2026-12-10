@@ -79,7 +79,6 @@
                 <data android:mimeType="application/x-cb7"/>
                 <data android:mimeType="application/x-tar"/>
                 <data android:mimeType="application/x-cbt"/>
-                <data android:mimeType="application/octet-stream"/>
             </intent-filter>
 
         </activity>
