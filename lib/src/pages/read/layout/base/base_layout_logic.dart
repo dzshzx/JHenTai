@@ -474,7 +474,18 @@ abstract class BaseLayoutLogic extends GetxController with GetTickerProviderStat
   }
 
   /// Share an archive-mode image file via the system share sheet.
-  void shareArchiveImageFile(int index) {
+  Future<void> shareArchiveImageFile(int index) async {
+    final archiveRef = readPageState.images[index]?.archiveRef;
+    if (archiveRef != null) {
+      final Uint8List bytes = await archiveRef.readBytes();
+      Share.shareXFiles(
+        [XFile.fromData(bytes)],
+        sharePositionOrigin: Rect.fromLTWH(0, 0, fullScreenWidth, readPageState.displayRegionSize.height * 2 / 3),
+        fileNameOverrides: [basename(archiveRef.entryName)],
+      );
+      return;
+    }
+
     Share.shareXFiles(
       [XFile(_getArchiveImageAbsolutePath(index))],
       sharePositionOrigin: Rect.fromLTWH(0, 0, fullScreenWidth, readPageState.displayRegionSize.height * 2 / 3),
@@ -674,7 +685,33 @@ abstract class BaseLayoutLogic extends GetxController with GetTickerProviderStat
   }
 
   /// Save an archive-mode image file to the gallery/album or designated save path.
-  void saveArchiveImageFile(int index) {
+  Future<void> saveArchiveImageFile(int index) async {
+    final archiveRef = readPageState.images[index]?.archiveRef;
+    if (archiveRef != null) {
+      final Uint8List bytes = await archiveRef.readBytes();
+      String fileName = basename(archiveRef.entryName);
+      if (readPageState.readPageInfo.gid != null && readPageState.readPageInfo.token != null) {
+        fileName = '${readPageState.readPageInfo.gid!}_${readPageState.readPageInfo.token!}_$index${extension(archiveRef.entryName)}';
+      }
+
+      if (GetPlatform.isDesktop) {
+        await File(join(downloadSetting.singleImageSavePath.value, fileName)).writeAsBytes(bytes);
+        toast('success'.tr);
+      } else {
+        final File tempFile = File(join(downloadSetting.tempDownloadPath.value, 'save_${DateTime.now().microsecondsSinceEpoch}_$fileName'));
+        try {
+          await tempFile.writeAsBytes(bytes);
+          await _saveFile2Album(tempFile.path, fileName);
+          toast('success'.tr);
+        } finally {
+          if (tempFile.existsSync()) {
+            tempFile.delete().ignore();
+          }
+        }
+      }
+      return;
+    }
+
     String filePath = _getArchiveImageAbsolutePath(index);
     File image = File(filePath);
 

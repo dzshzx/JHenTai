@@ -32,6 +32,7 @@ class DownloadSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
   RxBool useJH2UpdateGallery = false.obs;
   RxInt archiveDownloadIsolateCount = 1.obs;
   RxBool manageArchiveDownloadConcurrency = true.obs;
+  RxBool readArchiveWithoutUnpacking = true.obs;
   RxBool deleteArchiveFileAfterDownload = true.obs;
   RxBool restoreTasksAutomatically = false.obs;
 
@@ -68,6 +69,7 @@ class DownloadSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
       archiveDownloadIsolateCount.value = 10;
     }
     manageArchiveDownloadConcurrency.value = map['manageArchiveDownloadConcurrency'] ?? manageArchiveDownloadConcurrency.value;
+    readArchiveWithoutUnpacking.value = map['readArchiveWithoutUnpacking'] ?? readArchiveWithoutUnpacking.value;
     deleteArchiveFileAfterDownload.value = map['deleteArchiveFileAfterDownload'] ?? deleteArchiveFileAfterDownload.value;
     restoreTasksAutomatically.value = map['restoreTasksAutomatically'] ?? restoreTasksAutomatically.value;
   }
@@ -90,6 +92,7 @@ class DownloadSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
       'useJH2UpdateGallery': useJH2UpdateGallery.value,
       'archiveDownloadIsolateCount': archiveDownloadIsolateCount.value,
       'manageArchiveDownloadConcurrency': manageArchiveDownloadConcurrency.value,
+      'readArchiveWithoutUnpacking': readArchiveWithoutUnpacking.value,
       'deleteArchiveFileAfterDownload': deleteArchiveFileAfterDownload.value,
       'restoreTasksAutomatically': restoreTasksAutomatically.value,
     });
@@ -210,6 +213,12 @@ class DownloadSetting with JHLifeCircleBeanWithConfigStorage implements JHLifeCi
   Future<void> saveManageArchiveDownloadConcurrency(bool value) async {
     log.debug('saveManageArchiveDownloadConcurrency:$value');
     manageArchiveDownloadConcurrency.value = value;
+    await saveBeanConfig();
+  }
+
+  Future<void> saveReadArchiveWithoutUnpacking(bool value) async {
+    log.debug('saveReadArchiveWithoutUnpacking:$value');
+    readArchiveWithoutUnpacking.value = value;
     await saveBeanConfig();
   }
 

@@ -18,6 +18,8 @@ import 'dart:io' as io;
 
 import 'dart:ui' as ui;
 
+import '../service/comic_archive/comic_archive_image_ref.dart';
+import '../service/comic_archive/extended_archive_image_provider.dart';
 import '../service/gallery_download/download_path_resolver.dart';
 import '../service/gallery_download/gallery_download_service.dart';
 
@@ -266,17 +268,38 @@ class _EHImageState extends State<EHImage> {
       return widget.downloadingWidgetBuilder?.call() ?? const Center(child: CircularProgressIndicator());
     }
 
-    final io.File file = io.File(DownloadPathResolver.computeImageDownloadAbsolutePathFromRelativePath(widget.galleryImage.path!));
-    final String lowerPath = widget.galleryImage.path!.toLowerCase();
-    final bool isAnimatedFile = lowerPath.endsWith('.webp') || lowerPath.endsWith('.gif');
-
+    final ComicArchiveImageRef? archiveRef = widget.galleryImage.archiveRef;
     final ImageProvider provider;
-    if (widget.disableAnimation && isAnimatedFile) {
-      provider = _SingleFrameExtendedFileImageProvider(file);
-    } else if (widget.animateOnlyWhenVisible && !widget.disableAnimation && isAnimatedFile) {
-      provider = _GateExtendedFileImageProvider(file, _gate);
+    if (archiveRef != null) {
+      final String lowerName = archiveRef.lowerEntryName;
+      final bool isAnimatedFile = lowerName.endsWith('.webp') || lowerName.endsWith('.gif');
+      if (widget.disableAnimation && isAnimatedFile) {
+        provider = ExtendedArchiveImageProvider(
+          archiveRef,
+          cacheKeyVariant: 'single',
+          codecWrapper: (ui.Codec codec) => codec.frameCount > 1 ? _SingleFrameCodec(codec) : codec,
+        );
+      } else if (widget.animateOnlyWhenVisible && !widget.disableAnimation && isAnimatedFile) {
+        provider = ExtendedArchiveImageProvider(
+          archiveRef,
+          cacheKeyVariant: 'gated',
+          codecWrapper: (ui.Codec codec) => codec.frameCount > 1 ? _PausableCodec(codec, _gate) : codec,
+        );
+      } else {
+        provider = ExtendedArchiveImageProvider(archiveRef);
+      }
     } else {
-      provider = ExtendedFileImageProvider(file);
+      final io.File file = io.File(DownloadPathResolver.computeImageDownloadAbsolutePathFromRelativePath(widget.galleryImage.path!));
+      final String lowerPath = widget.galleryImage.path!.toLowerCase();
+      final bool isAnimatedFile = lowerPath.endsWith('.webp') || lowerPath.endsWith('.gif');
+
+      if (widget.disableAnimation && isAnimatedFile) {
+        provider = _SingleFrameExtendedFileImageProvider(file);
+      } else if (widget.animateOnlyWhenVisible && !widget.disableAnimation && isAnimatedFile) {
+        provider = _GateExtendedFileImageProvider(file, _gate);
+      } else {
+        provider = ExtendedFileImageProvider(file);
+      }
     }
 
     return ExtendedImage(

@@ -1,4 +1,5 @@
 import '../database/database.dart';
+import '../service/comic_archive/comic_archive_image_ref.dart';
 import '../service/gallery_download/gallery_download_service.dart';
 
 class GalleryImage {
@@ -16,6 +17,7 @@ class GalleryImage {
   String? path;
   String? imageHash;
   DownloadStatus downloadStatus;
+  ComicArchiveImageRef? archiveRef;
 
   GalleryImage({
     required this.url,
@@ -28,6 +30,7 @@ class GalleryImage {
     this.imageHash,
     this.path,
     this.downloadStatus = DownloadStatus.none,
+    this.archiveRef,
   });
 
   Map<String, dynamic> toJson() {
@@ -82,6 +85,7 @@ class GalleryImage {
     String? imageHash,
     String? path,
     DownloadStatus? downloadStatus,
+    ComicArchiveImageRef? archiveRef,
   }) {
     return GalleryImage(
       url: url ?? this.url,
@@ -94,6 +98,7 @@ class GalleryImage {
       imageHash: imageHash ?? this.imageHash,
       path: path ?? this.path,
       downloadStatus: downloadStatus ?? this.downloadStatus,
+      archiveRef: archiveRef ?? this.archiveRef,
     );
   }
 

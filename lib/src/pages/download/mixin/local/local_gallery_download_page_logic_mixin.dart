@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/extension/string_extension.dart';
@@ -7,6 +8,7 @@ import 'package:path/path.dart';
 
 import '../../../../config/ui_config.dart';
 import '../../../../routes/routes.dart';
+import '../../../../service/comic_archive/comic_archive_helper.dart';
 import '../../../../service/local_gallery_service.dart';
 import '../../../../service/storage_service.dart';
 import '../../../../setting/read_setting.dart';
@@ -83,8 +85,23 @@ mixin LocalGalleryDownloadPageLogicMixin on GetxController {
     if (readSetting.useThirdPartyViewer.isTrue && readSetting.thirdPartyViewerPath.value != null) {
       openThirdPartyViewer(gallery.path);
     } else {
-      route.toRoute(Routes.read, arguments: await buildLocalGalleryReadPageInfo(gallery));
+      final info = await buildLocalGalleryReadPageInfo(gallery);
+      if (info != null) {
+        route.toRoute(Routes.read, arguments: info);
+      }
     }
+  }
+
+  Future<void> handleOpenExternalArchive() async {
+    final FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['zip', 'cbz', 'rar', 'cbr', '7z', 'cb7', 'tar', 'cbt'],
+    );
+    final String? path = result?.files.single.path;
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    await ComicArchiveHelper.openExternalArchiveFile(path);
   }
 
   Future<void> handleRefreshLocalGallery() async {

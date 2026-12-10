@@ -132,6 +132,8 @@ dependencies:
   volume_button_override:
     git:
       url: https://github.com/jiangtian616/volume_button_override
+  comic_archive_ffi:
+    path: packages/comic_archive_ffi
 
 dependency_overrides:
   test_api: 0.6.0

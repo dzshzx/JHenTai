@@ -5,6 +5,7 @@ import '../enum/config_enum.dart';
 import '../model/gallery_image.dart';
 import '../model/read_page_info.dart';
 import '../service/archive_download_service.dart';
+import '../service/comic_archive/comic_archive_helper.dart';
 import '../service/gallery_download/gallery_download_service.dart';
 import '../service/local_config_service.dart';
 import '../service/local_gallery_service.dart';
@@ -62,18 +63,26 @@ Future<ReadPageInfo> buildArchiveReadPageInfo(ArchiveDownloadedData archive, {in
   );
 }
 
-Future<ReadPageInfo> buildLocalGalleryReadPageInfo(LocalGallery gallery, {int? initialIndex}) async {
+Future<ReadPageInfo?> buildLocalGalleryReadPageInfo(LocalGallery gallery, {int? initialIndex}) async {
   if (initialIndex == null) {
     String? string = await localConfigService.read(configKey: ConfigEnum.readIndexRecord, subConfigKey: gallery.cover.path!);
     initialIndex = string == null ? 0 : (int.tryParse(string) ?? 0);
   }
 
-  List<GalleryImage> images = localGalleryService.getGalleryImages(gallery);
+  List<GalleryImage>? images;
+  if (gallery.isArchive) {
+    images = await ComicArchiveHelper.openArchiveImagesInteractive(gallery.path);
+    if (images == null || images.isEmpty) {
+      return null;
+    }
+  } else {
+    images = localGalleryService.getGalleryImages(gallery);
+  }
 
   return ReadPageInfo(
     mode: ReadMode.local,
     galleryTitle: gallery.title,
-    initialIndex: initialIndex,
+    initialIndex: initialIndex.clamp(0, images.isEmpty ? 0 : images.length - 1),
     pageCount: images.length,
     readProgressRecordStorageKey: gallery.cover.path!,
     images: images,
@@ -157,8 +166,8 @@ AdjacentGallery? findAdjacentLocalGallery(String galleryPath, bool next) {
   return AdjacentGallery(
     title: adjacent.title,
     loadReadPageInfo: () async {
-      ReadPageInfo readPageInfo = await buildLocalGalleryReadPageInfo(adjacent, initialIndex: 0);
-      return readPageInfo.pageCount == 0 ? null : readPageInfo;
+      ReadPageInfo? readPageInfo = await buildLocalGalleryReadPageInfo(adjacent, initialIndex: 0);
+      return (readPageInfo == null || readPageInfo.pageCount == 0) ? null : readPageInfo;
     },
   );
 }

@@ -65,6 +65,13 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
                   children: [const Icon(Icons.refresh), const SizedBox(width: 12), Text('refresh'.tr)],
                 ),
               ),
+              PopupMenuItem(
+                value: 2,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [const Icon(Icons.folder_zip_outlined), const SizedBox(width: 12), Text('openArchiveFile'.tr)],
+                ),
+              ),
             ];
           },
           onSelected: (value) {
@@ -73,6 +80,9 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
             }
             if (value == 1) {
               logic.handleRefreshLocalGallery();
+            }
+            if (value == 2) {
+              logic.handleOpenExternalArchive();
             }
           },
         ),

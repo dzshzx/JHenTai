@@ -15,6 +15,7 @@ import 'path_service.dart';
 import 'log.dart';
 import '../widget/loading_state_indicator.dart';
 import 'archive_download_service.dart';
+import 'comic_archive/comic_archive_helper.dart';
 
 /// Load galleries in download directory but is not downloaded by JHenTai
 LocalGalleryService localGalleryService = LocalGalleryService();
@@ -83,26 +84,39 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
   void deleteGallery(LocalGallery gallery, String parentPath) {
     log.info('Delete local gallery: ${gallery.title}');
 
-    Directory dir = Directory(gallery.path);
-
-    List<File> allFiles = dir.listSync().whereType<File>().toList();
-    List<File> imageFiles = dir.listSync().whereType<File>().where((image) => FileUtil.isImageExtension(image.path)).toList();
-    if (allFiles.length == imageFiles.length) {
-      dir.delete(recursive: true).catchError((e) {
-        log.error('Delete local gallery error!', e);
-        log.uploadError(e);
+    if (gallery.isArchive) {
+      ComicArchiveHelper.closeArchive(gallery.path).then((_) {
+        File archiveFile = File(gallery.path);
+        if (archiveFile.existsSync()) {
+          archiveFile.delete().catchError((e) {
+            log.error('Delete local archive error!', e);
+            log.uploadError(e);
+            return archiveFile;
+          });
+        }
       });
     } else {
-      for (File file in imageFiles) {
-        file.delete().catchError((e) {
+      Directory dir = Directory(gallery.path);
+
+      List<File> allFiles = dir.listSync().whereType<File>().toList();
+      List<File> imageFiles = dir.listSync().whereType<File>().where((image) => FileUtil.isImageExtension(image.path)).toList();
+      if (allFiles.length == imageFiles.length) {
+        dir.delete(recursive: true).catchError((e) {
           log.error('Delete local gallery error!', e);
           log.uploadError(e);
         });
+      } else {
+        for (File file in imageFiles) {
+          file.delete().catchError((e) {
+            log.error('Delete local gallery error!', e);
+            log.uploadError(e);
+          });
+        }
       }
     }
 
-    allGalleries.removeWhere((g) => g.title == gallery.title);
-    path2GalleryDir[parentPath]?.removeWhere((g) => g.title == gallery.title);
+    allGalleries.removeWhere((g) => g.path == gallery.path);
+    path2GalleryDir[parentPath]?.removeWhere((g) => g.path == gallery.path);
 
     update([galleryCountChangedId]);
   }
@@ -164,6 +178,17 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
             if (entity is File && FileUtil.isImageExtension(entity.path) && result.isLegalGalleryDir == false) {
               result.isLegalGalleryDir = true;
               images.add(entity);
+            } else if (entity is File &&
+                ComicArchiveHelper.isSupportedArchivePath(entity.path) &&
+                !basename(entity.path).startsWith('ArchiveV2 - ')) {
+              subFutures.add(
+                ComicArchiveHelper.loadArchiveCover(entity.path).then((cover) {
+                  if (cover != null) {
+                    result.isLegalNestedGalleryDir = true;
+                    _initArchiveGalleryInfoInMemory(entity, cover, directory.path);
+                  }
+                }),
+              );
             } else if (entity is Directory) {
               subFutures.add(
                 _parseDirectory(entity, false).then((subResult) {
@@ -214,14 +239,26 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
     allGalleries.add(gallery);
     (path2GalleryDir[parentPath] ??= []).add(gallery);
   }
+  void _initArchiveGalleryInfoInMemory(File archiveFile, GalleryImage cover, String parentDirPath) {
+    LocalGallery gallery = LocalGallery(
+      title: basenameWithoutExtension(archiveFile.path),
+      path: archiveFile.path,
+      cover: cover,
+      isArchive: true,
+    );
+
+    allGalleries.add(gallery);
+    (path2GalleryDir[parentDirPath] ??= []).add(gallery);
+  }
 }
 
 class LocalGallery {
   String title;
   String path;
   GalleryImage cover;
+  bool isArchive;
 
-  LocalGallery({required this.title, required this.path, required this.cover});
+  LocalGallery({required this.title, required this.path, required this.cover, this.isArchive = false});
 }
 
 class LocalGalleryParseResult {

@@ -22,6 +22,7 @@ Fork-owned changes on top of upstream; update this list in the same commit that 
 - Android Gradle repositories: domestic mirrors locally, official repositories when `CI=true` (`android/build.gradle`, `android/settings.gradle`).
 - Workflows `fork-build.yml` and `sync-upstream.yml`; upstream's `build_publish.yml` is disabled in GitHub, not edited beyond action version bumps.
 - Agent workflow overlay (`.trellis/`, `.agents/`, `.codex/`, `docs/`, `CONTEXT.md`, this file) and `test/` additions.
+- Direct comic archive reading (ZIP/CBZ random access + bundled read-only `libarchive`/`liblzma` FFI plugin for 7Z/CB7, RAR/CBR, TAR/CBT), default-on no-unpack archive download setting (`readArchiveWithoutUnpacking`), local gallery archive scanning, in-app archive picker, and Android/iOS system "Open With" handling (`packages/comic_archive_ffi/`, `lib/src/service/comic_archive/`, minimal hooks in `GalleryImage`, `EHImage`, `ArchiveDownloadService`, `LocalGalleryService`, `DownloadSetting`, `MainActivity.kt`, `AppDelegate.swift`).
 
 ## Project overview
 

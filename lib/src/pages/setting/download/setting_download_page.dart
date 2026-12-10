@@ -68,7 +68,8 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
               _buildUseJH2UpdateGallery(),
               _buildArchiveDownloadIsolateCount(),
               _buildManageArchiveDownloadConcurrency(),
-              _buildDeleteArchiveFileAfterDownload(),
+              _buildReadArchiveWithoutUnpacking(),
+              if (!downloadSetting.readArchiveWithoutUnpacking.value) _buildDeleteArchiveFileAfterDownload(),
               _buildRestore(),
               _buildRestoreTasksAutomatically(),
             ],
@@ -304,6 +305,15 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
       subtitle: Text('manageArchiveDownloadConcurrencyHint'.tr),
       value: downloadSetting.manageArchiveDownloadConcurrency.value,
       onChanged: downloadSetting.saveManageArchiveDownloadConcurrency,
+    );
+  }
+
+  Widget _buildReadArchiveWithoutUnpacking() {
+    return SwitchListTile(
+      title: Text('readArchiveWithoutUnpacking'.tr),
+      subtitle: Text('readArchiveWithoutUnpackingHint'.tr),
+      value: downloadSetting.readArchiveWithoutUnpacking.value,
+      onChanged: downloadSetting.saveReadArchiveWithoutUnpacking,
     );
   }
 

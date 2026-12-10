@@ -20,6 +20,7 @@ import 'package:jhentai/src/pages/read/layout/horizontal_list/horizontal_list_la
 import 'package:jhentai/src/pages/read/layout/horizontal_page/horizontal_page_layout_logic.dart';
 import 'package:jhentai/src/pages/read/layout/vertical_list/vertical_list_layout_logic.dart';
 import 'package:jhentai/src/pages/read/read_page_state.dart';
+import 'package:jhentai/src/service/comic_archive/comic_archive_helper.dart';
 import 'package:jhentai/src/service/super_resolution_service.dart';
 import 'package:jhentai/src/service/volume_service.dart';
 import 'package:jhentai/src/setting/style_setting.dart';
@@ -351,6 +352,11 @@ class ReadPageLogic extends GetxController with WidgetsBindingObserver, GalleryI
     /// Unpause + forget every animation gate this page created so a codec
     /// parked on a gate is not frozen forever after the page is torn down.
     EHImageAnimationGateRegistry.clear();
+
+    final String? openArchivePath = state.images.isNotEmpty ? state.images.first?.archiveRef?.archivePath : null;
+    if (openArchivePath != null) {
+      ComicArchiveHelper.closeArchive(openArchivePath).ignore();
+    }
   }
 
   void beginToParseImageHref(int index) {

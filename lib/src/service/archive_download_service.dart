@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -43,6 +44,7 @@ import '../pages/download/grid/mixin/grid_download_page_service_mixin.dart';
 import '../utils/archive_util.dart';
 import '../utils/file_util.dart';
 import '../utils/snack_util.dart';
+import 'comic_archive/comic_archive_helper.dart';
 import 'gallery_download/download_path_resolver.dart';
 import 'gallery_download/gallery_download_service.dart';
 import 'jh_service.dart';
@@ -130,7 +132,9 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       }
       archive = archiveWithSanitizedTitle;
 
-      _generateComicInfoInDisk(archive);
+      if (!downloadSetting.readArchiveWithoutUnpacking.isTrue) {
+        _generateComicInfoInDisk(archive);
+      }
     }
 
     log.info('Begin to handle archive: ${archive.title}, original: ${archive.isOriginal}, parseSource: ${archive.parseSource}');
@@ -552,31 +556,49 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     ArchiveDownloadedData archive = archives.firstWhere((a) => a.gid == gid);
     Directory directory = Directory(computeArchiveUnpackingPath(archive));
 
-    return directory.list().toList().then((files) {
+    if (directory.existsSync()) {
+      List<FileSystemEntity> files = await directory.list().toList();
       List<File> imageFiles = files.whereType<File>().where((file) => FileUtil.isImageExtension(file.path)).toList();
-      imageFiles.sort(FileUtil.naturalCompareFile);
-      return imageFiles;
-    }).then((imageFiles) {
-      return imageFiles
-          .map(
-            (file) => GalleryImage(
-              url: '',
-              path: relative(file.path, from: pathService.getVisibleDir().path),
-              downloadStatus: DownloadStatus.downloaded,
-            ),
-          )
-          .toList();
-    }).then((images) {
-      if (!computeHash) {
+      if (imageFiles.isNotEmpty) {
+        imageFiles.sort(FileUtil.naturalCompareFile);
+        List<GalleryImage> images = imageFiles
+            .map(
+              (file) => GalleryImage(
+                url: '',
+                path: relative(file.path, from: pathService.getVisibleDir().path),
+                downloadStatus: DownloadStatus.downloaded,
+              ),
+            )
+            .toList();
+
+        if (!computeHash) {
+          return images;
+        }
+
+        List<Future> futures = [];
+        for (GalleryImage image in images) {
+          futures.add(FileUtil.computeSha1Hash(File(join(pathService.getVisibleDir().path, image.path))).then((value) => image.imageHash = value));
+        }
+        await Future.wait(futures);
         return images;
       }
+    }
 
-      List<Future> futures = [];
-      for (GalleryImage image in images) {
-        futures.add(FileUtil.computeSha1Hash(File(join(pathService.getVisibleDir().path, image.path))).then((value) => image.imageHash = value));
+    String packingPath = computePackingFileDownloadPath(archive);
+    if (File(packingPath).existsSync()) {
+      List<GalleryImage> images = await ComicArchiveHelper.listArchiveGalleryImages(packingPath);
+      if (computeHash) {
+        for (GalleryImage image in images) {
+          if (image.archiveRef != null) {
+            final bytes = await image.archiveRef!.readBytes();
+            image.imageHash = sha1.convert(bytes).toString();
+          }
+        }
       }
-      return Future.wait(futures).then((_) => images);
-    });
+      return images;
+    }
+
+    return [];
   }
 
   Future<void> _generateComicInfoInDisk(ArchiveDownloadedData archive) async {
@@ -1145,6 +1167,34 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return;
     }
 
+    if (downloadSetting.readArchiveWithoutUnpacking.isTrue) {
+      String packingPath = computePackingFileDownloadPath(archive);
+      log.info('Verifying archive for direct reading (no unpack): ${archive.title}, original: ${archive.isOriginal}');
+
+      bool valid = false;
+      try {
+        List<GalleryImage> images = await ComicArchiveHelper.listArchiveGalleryImages(packingPath);
+        valid = images.isNotEmpty;
+      } catch (e, st) {
+        log.error('Verify downloaded archive failed: $packingPath', e, st);
+      }
+
+      if (!valid) {
+        log.error('Archive verification failed!');
+        snack('unpackingArchiveError'.tr, '${'failedToDealWith'.tr}:${archive.title}', isShort: true);
+
+        archiveDownloadInfo.archiveStatus = ArchiveStatus.downloading;
+        await archiveDownloadInfo.downloadTask?.dispose();
+        archiveDownloadInfo.downloadTask = null;
+        await _deletePackingFileInDisk(archive);
+        return pauseDownloadArchive(archive.gid);
+      }
+
+      await _updateArchiveStatus(archive.gid, ArchiveStatus.completed);
+      _tryWakeWaitingTasks();
+      return;
+    }
+
     log.info('Unpacking archive: ${archive.title}, original: ${archive.isOriginal}');
 
     bool success = await extractZipArchive(
@@ -1340,6 +1390,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   Future<void> _deletePackingFileInDisk(ArchiveDownloadedData archive) async {
     File file = File(computePackingFileDownloadPath(archive));
+    await ComicArchiveHelper.closeArchive(file.path);
     if (await file.exists()) {
       await file.delete();
     }
