@@ -58,10 +58,15 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   @override
   void dispose() {
     widget.controller?.detach();
+    _completePendingRemovals();
+    super.dispose();
+  }
+
+  void _completePendingRemovals() {
     for (final completer in _deletingElements.values) {
       completer.complete();
     }
-    super.dispose();
+    _deletingElements.clear();
   }
 
   @override
@@ -81,6 +86,10 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
 
   @override
   Widget build(BuildContext context) {
+    // 切走标签页会暂停退场动画，已确认的删除不能一直等到用户回来。
+    if (_deletingElements.isNotEmpty && !TickerMode.valuesOf(context).enabled) {
+      _completePendingRemovals();
+    }
     final List<Widget> slivers = [];
     for (final entry in _groups.entries) {
       final G group = entry.key;

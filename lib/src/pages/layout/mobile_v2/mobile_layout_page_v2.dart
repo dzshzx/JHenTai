@@ -65,7 +65,7 @@ class MobileLayoutPageV2 extends StatelessWidget {
                     key: const PageStorageKey('leftDrawer'),
                     controller: state.scrollController,
                     itemCount: state.icons.length,
-                    scrollCacheExtent: ScrollCacheExtent.pixels(1000),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
                     itemBuilder: (context, index) => ListTile(
                       dense: true,
                       title: Text(state.icons[index].name.name.tr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -116,9 +116,9 @@ class MobileLayoutPageV2 extends StatelessWidget {
           id: logic.bodyId,
           builder: (_) => Stack(
             children: [
-              Offstage(offstage: state.selectedNavigationIndex != 0, child: buildHomeBody()),
-              Offstage(offstage: state.selectedNavigationIndex != 1, child: const DownloadPage()),
-              Offstage(offstage: state.selectedNavigationIndex != 2, child: const SettingPage()),
+              Visibility(maintainState: true, visible: state.selectedNavigationIndex == 0, child: buildHomeBody()),
+              Visibility(maintainState: true, visible: state.selectedNavigationIndex == 1, child: const DownloadPage()),
+              Visibility(maintainState: true, visible: state.selectedNavigationIndex == 2, child: const SettingPage()),
             ],
           ),
         ),
@@ -134,14 +134,15 @@ class MobileLayoutPageV2 extends StatelessWidget {
     );
   }
 
-  /// use [shouldRender] to implement lazy load with [Offstage]
+  /// 保留已访问页面的状态，暂停隐藏页面上的动画。
   Widget buildHomeBody() {
     return Stack(
       children: state.icons
           .where((icon) => icon.shouldRender)
           .mapIndexed(
-            (index, icon) => Offstage(
-              offstage: state.selectedDrawerTabOrder != index,
+            (index, icon) => Visibility(
+              maintainState: true,
+              visible: state.selectedDrawerTabOrder == index,
               child: icon.page.call(),
             ),
           )

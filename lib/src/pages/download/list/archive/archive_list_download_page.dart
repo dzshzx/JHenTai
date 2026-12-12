@@ -262,24 +262,34 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
   }
 
   Widget _buildInfo(BuildContext context, ArchiveDownloadedData archive) {
+    final info = archiveDownloadService.archiveDownloadInfos[archive.gid]!;
+    // 已完成的归档不再变更下载状态。其余卡片由同一个监听器刷新状态、按钮和解析来源。
+    Widget content() => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildInfoHeader(context, archive),
+            const Spacer(),
+            _buildInfoCenter(context, archive, info),
+            const Spacer(),
+            _buildInfoFooter(context, archive, info),
+          ],
+        );
+
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => logic.handleTapItem(archive),
-        child: Container(
+        child: Padding(
           padding: const EdgeInsets.only(left: 6, right: 10, bottom: 6, top: 6),
           child: Stack(
             children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildInfoHeader(context, archive),
-                  const Expanded(child: SizedBox()),
-                  _buildInfoCenter(context, archive),
-                  const Expanded(child: SizedBox()),
-                  _buildInfoFooter(context, archive),
-                ],
-              ),
+              if (info.archiveStatus == ArchiveStatus.completed)
+                content()
+              else
+                GetBuilder<ArchiveDownloadService>(
+                  id: '${ArchiveDownloadService.archiveStatusId}::${archive.gid}',
+                  builder: (_) => content(),
+                ),
               if (state.selectedGids.contains(archive.gid)) const Positioned(child: Center(child: Icon(Icons.check_circle))),
             ],
           ),
@@ -318,73 +328,35 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
     );
   }
 
-  Widget _buildInfoCenter(BuildContext context, ArchiveDownloadedData archive) {
+  Widget _buildInfoCenter(BuildContext context, ArchiveDownloadedData archive, ArchiveDownloadInfo info) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         EHGalleryCategoryTag(category: archive.category),
-        const Expanded(child: SizedBox()),
-        _buildReUnlockButton(context, archive),
-        _buildParseFromBot(context, archive),
-        _buildIsOriginal(context, archive),
+        const Spacer(),
+        if (info.archiveStatus == ArchiveStatus.needReUnlock)
+          GestureDetector(
+            onTap: () => logic.handleReUnlockArchive(archive),
+            child: Icon(Icons.lock_open, size: 18, color: UIConfig.alertColor(context)),
+          ).marginOnly(right: 8),
+        if (info.parseSource == ArchiveParseSource.bot.code)
+          Container(
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: UIConfig.resumePauseButtonColor(context)),
+            ),
+            child: Icon(Icons.smart_toy_outlined, size: UIConfig.downloadPageBotIconSize, color: UIConfig.resumePauseButtonColor(context)),
+          ),
+        if (archive.isOriginal) _buildIsOriginal(context),
         _buildSuperResolutionLabel(context, archive),
-        _buildButton(context, archive),
+        _buildButton(context, archive, info),
       ],
     );
   }
 
-  Widget _buildReUnlockButton(BuildContext context, ArchiveDownloadedData archive) {
-    ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadService.archiveDownloadInfos[archive.gid]!;
-
-    return GetBuilder<ArchiveDownloadService>(
-      id: '${ArchiveDownloadService.archiveStatusId}::${archive.gid}',
-      builder: (_) {
-        if (archiveDownloadInfo.archiveStatus != ArchiveStatus.needReUnlock) {
-          return const SizedBox();
-        }
-
-        return GestureDetector(
-          onTap: () => logic.handleReUnlockArchive(archive),
-          child: Icon(Icons.lock_open, size: 18, color: UIConfig.alertColor(context)),
-        ).marginOnly(right: 8);
-      },
-    );
-  }
-
-  Widget _buildParseFromBot(BuildContext context, ArchiveDownloadedData archive) {
-    ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadService.archiveDownloadInfos[archive.gid]!;
-    return GetBuilder<ArchiveListDownloadPageLogic>(
-      global: false,
-      init: logic,
-      id: '${logic.galleryId}::${archive.gid}',
-      builder: (_) {
-        if (archiveDownloadInfo.parseSource != ArchiveParseSource.bot.code) {
-          return const SizedBox();
-        }
-
-        return Container(
-          margin: const EdgeInsets.only(right: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: UIConfig.resumePauseButtonColor(context)),
-          ),
-          child: Icon(
-            Icons.smart_toy_outlined,
-            size: UIConfig.downloadPageBotIconSize,
-            color: UIConfig.resumePauseButtonColor(context),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildIsOriginal(BuildContext context, ArchiveDownloadedData archive) {
-    bool isOriginal = archive.isOriginal;
-    if (!isOriginal) {
-      return const SizedBox();
-    }
-
+  Widget _buildIsOriginal(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(right: 8),
       padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -434,81 +406,67 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
     );
   }
 
-  Widget _buildButton(BuildContext context, ArchiveDownloadedData archive) {
-    ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadService.archiveDownloadInfos[archive.gid]!;
-
-    return GetBuilder<ArchiveDownloadService>(
-      id: '${ArchiveDownloadService.archiveStatusId}::${archive.gid}',
-      builder: (_) {
-        return GestureDetector(
-          onTap: () => archiveDownloadInfo.archiveStatus == ArchiveStatus.paused
-              ? archiveDownloadService.resumeDownloadArchive(archive.gid)
-              : archiveDownloadService.pauseDownloadArchive(archive.gid),
-          child: Icon(
-            archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code
-                ? Icons.play_arrow
-                : archiveDownloadInfo.archiveStatus == ArchiveStatus.completed
-                    ? Icons.done
-                    : Icons.pause,
-            size: 22,
-            color: UIConfig.resumePauseButtonColor(context),
-          ),
-        );
-      },
+  Widget _buildButton(BuildContext context, ArchiveDownloadedData archive, ArchiveDownloadInfo archiveDownloadInfo) {
+    return GestureDetector(
+      onTap: () => archiveDownloadInfo.archiveStatus == ArchiveStatus.paused
+          ? archiveDownloadService.resumeDownloadArchive(archive.gid)
+          : archiveDownloadService.pauseDownloadArchive(archive.gid),
+      child: Icon(
+        archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code
+            ? Icons.play_arrow
+            : archiveDownloadInfo.archiveStatus == ArchiveStatus.completed
+                ? Icons.done
+                : Icons.pause,
+        size: 22,
+        color: UIConfig.resumePauseButtonColor(context),
+      ),
     );
   }
 
-  Widget _buildInfoFooter(BuildContext context, ArchiveDownloadedData archive) {
-    ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadService.archiveDownloadInfos[archive.gid]!;
-
-    return GetBuilder<ArchiveDownloadService>(
-      id: '${ArchiveDownloadService.archiveStatusId}::${archive.gid}',
-      builder: (_) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _buildInfoFooter(BuildContext context, ArchiveDownloadedData archive, ArchiveDownloadInfo archiveDownloadInfo) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                if (archiveDownloadInfo.archiveStatus == ArchiveStatus.downloading)
-                  GetBuilder<ArchiveDownloadService>(
-                    id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-                    builder: (_) => Text(
-                      archiveDownloadInfo.speedComputer.speed,
-                      style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
-                    ),
-                  ),
-                const Expanded(child: SizedBox()),
-                if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
-                  GetBuilder<ArchiveDownloadService>(
-                    id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-                    builder: (_) => Text(
-                      '${byte2String(archiveDownloadInfo.speedComputer.downloadedBytes.toDouble())}/${byte2String(archiveDownloadInfo.size.toDouble())}',
-                      style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
-                    ),
-                  ),
-                if (archiveDownloadInfo.archiveStatus != ArchiveStatus.downloading)
-                  Text(
-                    archiveDownloadInfo.archiveStatus.name.tr,
-                    style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context), height: 1),
-                  ).marginOnly(left: 8),
-              ],
-            ),
-            if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
-              SizedBox(
-                height: UIConfig.downloadPageProgressIndicatorHeight,
-                child: GetBuilder<ArchiveDownloadService>(
-                  id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-                  builder: (_) => LinearProgressIndicator(
-                    value: archiveDownloadInfo.speedComputer.downloadedBytes / archiveDownloadInfo.size,
-                    color: archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code
-                        ? UIConfig.downloadPageProgressPausedIndicatorColor(context)
-                        : UIConfig.downloadPageProgressIndicatorColor(context),
-                  ),
+            if (archiveDownloadInfo.archiveStatus == ArchiveStatus.downloading)
+              GetBuilder<ArchiveDownloadService>(
+                id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
+                builder: (_) => Text(
+                  archiveDownloadInfo.speedComputer.speed,
+                  style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
                 ),
-              ).marginOnly(top: 6),
+              ),
+            const Expanded(child: SizedBox()),
+            if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
+              GetBuilder<ArchiveDownloadService>(
+                id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
+                builder: (_) => Text(
+                  '${byte2String(archiveDownloadInfo.speedComputer.downloadedBytes.toDouble())}/${byte2String(archiveDownloadInfo.size.toDouble())}',
+                  style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
+                ),
+              ),
+            if (archiveDownloadInfo.archiveStatus != ArchiveStatus.downloading)
+              Text(
+                archiveDownloadInfo.archiveStatus.name.tr,
+                style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context), height: 1),
+              ).marginOnly(left: 8),
           ],
-        );
-      },
+        ),
+        if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
+          SizedBox(
+            height: UIConfig.downloadPageProgressIndicatorHeight,
+            child: GetBuilder<ArchiveDownloadService>(
+              id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
+              builder: (_) => LinearProgressIndicator(
+                value: archiveDownloadInfo.speedComputer.downloadedBytes / archiveDownloadInfo.size,
+                color: archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code
+                    ? UIConfig.downloadPageProgressPausedIndicatorColor(context)
+                    : UIConfig.downloadPageProgressIndicatorColor(context),
+              ),
+            ),
+          ).marginOnly(top: 6),
+      ],
     );
   }
 }

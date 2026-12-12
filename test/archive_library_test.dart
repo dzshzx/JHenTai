@@ -2,16 +2,20 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_draggable_gridview/flutter_draggable_gridview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/database/database.dart';
+import 'package:jhentai/src/enum/config_enum.dart';
 import 'package:jhentai/src/model/gallery_image.dart';
 import 'package:jhentai/src/pages/download/grid/archive/archive_grid_download_page.dart';
 import 'package:jhentai/src/pages/download/grid/mixin/grid_download_page_mixin.dart';
+import 'package:jhentai/src/pages/download/list/archive/archive_list_download_page.dart';
 import 'package:jhentai/src/service/archive_download_service.dart';
 import 'package:jhentai/src/service/download_restore.dart';
 import 'package:jhentai/src/service/gallery_download/gallery_download_service.dart';
+import 'package:jhentai/src/service/local_config_service.dart';
 import 'package:jhentai/src/service/log.dart';
 import 'package:jhentai/src/service/path_service.dart';
 import 'package:jhentai/src/service/super_resolution_service.dart';
@@ -43,6 +47,11 @@ ArchiveDownloadedData archive(int gid, {String group = 'default', int order = 0,
     tags: '',
     parseSource: 0,
   );
+}
+
+class _TestConfig extends LocalConfigService {
+  @override
+  Future<String?> read({required ConfigEnum configKey, String subConfigKey = ''}) async => null;
 }
 
 class _TestLog extends LogService {
@@ -182,6 +191,40 @@ void main() {
     expect(gallery.coverImage?.path, p.join('download', '123 - gallery', '0.jpg'));
     expect(gallery.images, isNull);
     expect(await listDownloadRestoreCandidates(automatic: true), isEmpty);
+  });
+
+  testWidgets('归档列表按当前状态显示按钮和解析来源，暂停任务变更时只更新对应卡片', (tester) async {
+    await tester.runAsync(() async {
+      final rows = [for (int i = 1; i < 40; i++) archive(i), archive(40, status: ArchiveStatus.paused)];
+      await appDb.batch((batch) => batch.insertAll(appDb.archiveDownloaded, rows));
+      await service.doInitBean();
+    });
+    Get.put(superResolutionService, permanent: true);
+    localConfigService = _TestConfig();
+    addTearDown(() => localConfigService = LocalConfigService());
+    advancedSetting.inNoImageMode.value = true;
+    final page = ArchiveListDownloadPage();
+    await tester.pumpWidget(GetMaterialApp(home: page));
+    await tester.pumpAndSettle();
+    expect(find.text('default(40)'), findsOneWidget);
+    Finder onCard(IconData icon) => find.descendant(of: find.byKey(const Key('40')), matching: find.byIcon(icon));
+    expect(onCard(Icons.play_arrow), findsOneWidget);
+    expect(find.byIcon(Icons.done), findsWidgets);
+    expect(onCard(Icons.smart_toy_outlined), findsNothing);
+    final info = service.archiveDownloadInfos[40]!;
+    info.parseSource = ArchiveParseSource.bot.code;
+    info.archiveStatus = ArchiveStatus.downloading;
+    service.update(['${ArchiveDownloadService.archiveStatusId}::40']);
+    await tester.pump();
+    expect(onCard(Icons.pause), findsOneWidget);
+    expect(onCard(Icons.smart_toy_outlined), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    info.archiveStatus = ArchiveStatus.completed;
+    service.update(['${ArchiveDownloadService.archiveStatusId}::40']);
+    await tester.pump();
+    expect(onCard(Icons.done), findsOneWidget);
+    expect(onCard(Icons.pause), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
   testWidgets('网格浏览按需创建卡片，拖拽排序保留返回项和全部漫画', (tester) async {

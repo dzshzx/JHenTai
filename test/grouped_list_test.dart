@@ -75,6 +75,23 @@ void main() {
     expect(find.text('item 1'), findsOneWidget);
   });
 
+  testWidgets('删除动画未结束时切走标签页，已确认的删除仍能完成', (tester) async {
+    final enabled = ValueNotifier(true);
+    addTearDown(enabled.dispose);
+    await tester.pumpWidget(ValueListenableBuilder<bool>(
+      valueListenable: enabled,
+      child: list(count: 4, open: true),
+      builder: (_, value, child) => TickerMode(enabled: value, child: child!),
+    ));
+    bool finished = false;
+    controller.removeElement(1).then((_) => finished = true);
+    await tester.pump();
+    expect(finished, isFalse);
+    enabled.value = false;
+    await tester.pumpAndSettle();
+    expect(finished, isTrue);
+  });
+
   testWidgets('小分组仍能展开、收起和等待删除动画', (tester) async {
     await tester.pumpWidget(list(count: 4));
     controller.toggleGroup(0);
