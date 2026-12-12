@@ -57,7 +57,7 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
       centerTitle: true,
       leading: styleSetting.isInV2Layout
           ? IconButton(
-              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : Icon(Icons.menu, size: 20),
+              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : const Icon(Icons.menu, size: 20),
               onPressed: () {
                 if (isRouteAtTop(Routes.download)) {
                   backRoute(currentRoute: Routes.download);
@@ -144,13 +144,14 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
             builder: (_, __) => !state.displayGroupsCompleter.isCompleted
                 ? const Center()
                 : GroupedList<String, ArchiveDownloadedData>(
+                    itemExtent: UIConfig.downloadPageCardHeight + 2 * UIConfig.downloadPageCardMargin,
                     maxGalleryNum4Animation: performanceSetting.maxGalleryNum4Animation.value,
                     scrollController: state.scrollController,
                     controller: state.groupedListController,
                     groups: Map.fromEntries(archiveDownloadService.allGroups.map((e) => MapEntry(e, state.displayGroups.contains(e)))),
                     elements: archiveDownloadService.archives,
                     elementGroup: (ArchiveDownloadedData archive) => archiveDownloadService.archiveDownloadInfos[archive.gid]!.group,
-                    groupBuilder: (context, groupName, isOpen) => _groupBuilder(context, groupName, isOpen).marginAll(5),
+                    groupBuilder: (context, groupName, isOpen, count) => _groupBuilder(context, groupName, isOpen, count).marginAll(5),
                     elementBuilder: (BuildContext context, String group, ArchiveDownloadedData archive, isOpen) => _itemBuilder(context, archive),
                     groupUniqueKey: (String group) => group,
                     elementUniqueKey: (ArchiveDownloadedData archive) => archive.gid.toString(),
@@ -161,7 +162,7 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
     );
   }
 
-  Widget _groupBuilder(BuildContext context, String groupName, bool isOpen) {
+  Widget _groupBuilder(BuildContext context, String groupName, bool isOpen, int count) {
     return GestureDetector(
       onTap: () => logic.toggleDisplayGroups(groupName),
       onLongPress: () => logic.handleLongPressGroup(groupName),
@@ -177,7 +178,7 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
           children: [
             const SizedBox(width: UIConfig.downloadPageGroupHeaderWidth, child: Center(child: Icon(Icons.folder_open))),
             Text(
-              '$groupName${'(' + archiveDownloadService.archivesWithGroup(groupName).length.toString() + ')'}',
+              '$groupName($count)',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -196,7 +197,7 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
       child: GestureDetector(
         onSecondaryTapDown: (details) => logic.handleLongPressOrSecondaryTapItem(archive, context, position: details.globalPosition),
         onLongPressStart: (details) => logic.handleLongPressOrSecondaryTapItem(archive, context, position: details.globalPosition),
-        child: _buildCard(context, archive).marginAll(5),
+        child: _buildCard(context, archive).marginAll(UIConfig.downloadPageCardMargin),
       ),
     );
   }

@@ -67,14 +67,13 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
   }
 
   List<GalleryImage> getGalleryImages(LocalGallery gallery) {
-    List<File> imageFiles = Directory(gallery.path).listSync().whereType<File>().where((image) => FileUtil.isImageExtension(image.path)).toList()
-      ..sort(FileUtil.naturalCompareFile);
-
-    return imageFiles
+    final names = FileUtil.sortedImageNames(Directory(gallery.path).listSync());
+    final folder = relative(gallery.path, from: pathService.getVisibleDir().path);
+    return names
         .map(
-          (file) => GalleryImage(
+          (name) => GalleryImage(
             url: '',
-            path: relative(file.path, from: pathService.getVisibleDir().path),
+            path: folder == '.' ? name : join(folder, name),
             downloadStatus: DownloadStatus.downloaded,
           ),
         )
@@ -99,17 +98,19 @@ class LocalGalleryService extends GetxController with GridBasePageServiceMixin, 
       Directory dir = Directory(gallery.path);
 
       List<File> allFiles = dir.listSync().whereType<File>().toList();
-      List<File> imageFiles = dir.listSync().whereType<File>().where((image) => FileUtil.isImageExtension(image.path)).toList();
+      List<File> imageFiles = allFiles.where((image) => FileUtil.isImageExtension(image.path)).toList();
       if (allFiles.length == imageFiles.length) {
         dir.delete(recursive: true).catchError((e) {
           log.error('Delete local gallery error!', e);
           log.uploadError(e);
+          return dir;
         });
       } else {
         for (File file in imageFiles) {
           file.delete().catchError((e) {
             log.error('Delete local gallery error!', e);
             log.uploadError(e);
+            return file;
           });
         }
       }

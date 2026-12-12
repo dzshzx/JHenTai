@@ -83,3 +83,7 @@ If Flutter tooling is unavailable in the environment, record the failed command 
 - Are translated strings used for visible text?
 - Are desktop interactions and scroll behaviors preserved?
 - Are new widgets typed, const-friendly, and free of workflow side effects in `build()`?
+
+## Large download groups
+
+A collapsed group whose size exceeds `maxGalleryNum4Animation` must omit its item sliver. A zero-height child still gets built and leaves the viewport asking for another child. For fixed-height cards, `GroupedList.itemExtent` includes both vertical margins. Keep the animated, variable-height path for small groups. Verify the number of built items after collapse and a long jump with `flutter test test/grouped_list_test.dart`.

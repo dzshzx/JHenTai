@@ -54,6 +54,7 @@ import '../../pages/download/grid/mixin/grid_download_page_service_mixin.dart';
 import '../../utils/eh_executor.dart';
 import '../../utils/eh_spider_parser.dart';
 import '../../utils/snack_util.dart';
+import '../download_restore.dart';
 import '../jh_service.dart';
 import '../path_service.dart';
 import 'download_path_resolver.dart';
@@ -152,14 +153,14 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
         updateExecutor();
       },
     );
-
-    if (downloadSetting.restoreTasksAutomatically.isTrue) {
-      restoreTasks();
-    }
   }
 
   @override
-  Future<void> doAfterBeanReady() async {}
+  Future<void> doAfterBeanReady() async {
+    if (downloadSetting.restoreTasksAutomatically.isTrue) {
+      await restoreTasks(automatic: true);
+    }
+  }
 
   @override
   void onClose() {
@@ -378,7 +379,9 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
 
   Future<void> resumeAllDownloadGallery() async {
     final List<GalleryDownloadInfo> paused = galleryDownloadInfos.values.where((g) => g.downloadProgress.downloadStatus == DownloadStatus.paused).toList();
-    if (paused.isEmpty) return;
+    if (paused.isEmpty) {
+      return;
+    }
 
     /// Single transaction: bulk gallery status + bulk image status.
     /// CAS guard: pass `fromStatusIndex: paused` so a gallery flipped away
@@ -774,7 +777,7 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
   /// would race on DB inserts and double-count galleries).
   Future<int>? _restoreTasksFuture;
 
-  Future<int> restoreTasks() async {
+  Future<int> restoreTasks({bool automatic = false}) async {
     await completed;
 
     /// Coalesce concurrent triggers (e.g. user taps "restore" while the
@@ -783,7 +786,7 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
     if (_restoreTasksFuture != null) {
       return _restoreTasksFuture!;
     }
-    _restoreTasksFuture = _doRestoreTasks();
+    _restoreTasksFuture = _doRestoreTasks(automatic);
     try {
       return await _restoreTasksFuture!;
     } finally {
@@ -791,28 +794,19 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
     }
   }
 
-  Future<int> _doRestoreTasks() async {
-    io.Directory downloadDir = io.Directory(downloadSetting.downloadPath.value);
-    if (!downloadDir.existsSync()) {
-      return 0;
-    }
+  Future<int> _doRestoreTasks(bool automatic) async {
+    final entries = await listDownloadRestoreCandidates(automatic: automatic);
 
-    final List<String> galleryDirPaths = downloadDir.listSync().whereType<io.Directory>().map((d) => d.path).toList();
-    if (galleryDirPaths.isEmpty) {
-      return 0;
-    }
-
-    final List<({GalleryDownloadedData gallery, List<GalleryImage?> images})?> restoredList = galleryDirPaths.map((p) {
-      try {
-        return _GalleryMetadataStore.readForRestore(io.Directory(p));
-      } catch (e, st) {
-        log.error('Read gallery metadata failed: $p', e, st);
-        return null;
-      }
-    }).toList();
-
+    // 一次只保留一本的图片元数据，避免首次恢复时把整库页表都装进内存。
     int restoredCount = 0;
-    for (final ({GalleryDownloadedData gallery, List<GalleryImage?> images})? restored in restoredList) {
+    for (final dir in entries.whereType<io.Directory>()) {
+      final ({GalleryDownloadedData gallery, List<GalleryImage?> images})? restored;
+      try {
+        restored = await _GalleryMetadataStore.readForRestore(dir);
+      } catch (e, st) {
+        log.error('Read gallery metadata failed: ${dir.path}', e, st);
+        continue;
+      }
       if (restored == null) {
         continue;
       }
@@ -1856,22 +1850,30 @@ class GalleryDownloadInfo implements Comparable<GalleryDownloadInfo> {
   void upsertImage(int serialNo, GalleryImage image) {
     images ??= List.generate(pageCount, (_) => null);
     images![serialNo] = image;
-    if (serialNo == 0) coverImage = image;
+    if (serialNo == 0) {
+      coverImage = image;
+    }
   }
 
   void updateImageStatus(int serialNo, DownloadStatus status) {
     images?[serialNo]?.downloadStatus = status;
-    if (serialNo == 0) coverImage?.downloadStatus = status;
+    if (serialNo == 0) {
+      coverImage?.downloadStatus = status;
+    }
   }
 
   void updateImagePath(int serialNo, String? newPath) {
     images?[serialNo]?.path = newPath;
-    if (serialNo == 0) coverImage?.path = newPath;
+    if (serialNo == 0) {
+      coverImage?.path = newPath;
+    }
   }
 
   void clearImage(int serialNo) {
     images?[serialNo] = null;
-    if (serialNo == 0) coverImage = null;
+    if (serialNo == 0) {
+      coverImage = null;
+    }
   }
 
   /// Synthesize a [GalleryDownloadedData] view from the absorbed fields.

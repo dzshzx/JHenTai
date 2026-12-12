@@ -12,7 +12,6 @@ import 'package:get/get_instance/get_instance.dart';
 import 'package:get/get_rx/get_rx.dart';
 import 'package:get/get_state_manager/src/simple/get_controllers.dart';
 import 'package:get/get_utils/get_utils.dart';
-import 'package:intl/intl.dart';
 import 'package:j_downloader/j_downloader.dart';
 import 'package:jhentai/src/database/dao/archive_group_dao.dart';
 import 'package:jhentai/src/database/database.dart';
@@ -46,6 +45,7 @@ import '../utils/file_util.dart';
 import '../utils/snack_util.dart';
 import 'comic_archive/archive_gallery_layout.dart';
 import 'comic_archive/comic_archive_helper.dart';
+import 'download_restore.dart';
 import 'gallery_download/download_path_resolver.dart';
 import 'gallery_download/gallery_download_service.dart';
 import 'jh_service.dart';
@@ -66,8 +66,13 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   Future<bool> get completed => _completer.future;
 
   List<String> allGroups = [];
-  List<ArchiveDownloadedData> archives = <ArchiveDownloadedData>[];
-  Map<int, ArchiveDownloadInfo> archiveDownloadInfos = {};
+  final Map<int, ArchiveDownloadInfo> archiveDownloadInfos = {};
+  List<ArchiveDownloadedData>? _sortedArchives;
+  Future<int>? _restoreTasksFuture;
+
+  ArchiveDownloadedData? archiveByGid(int gid) => archiveDownloadInfos[gid]?.archive;
+
+  List<ArchiveDownloadedData> get archives => _sortedArchives ??= _buildSortedArchives();
 
   List<ArchiveDownloadedData> archivesWithGroup(String group) => archives.where((g) => archiveDownloadInfos[g.gid]!.group == group).toList();
 
@@ -84,9 +89,9 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
     await _instantiateFromDB();
 
-    log.debug('Archive download tasks count: ${archives.length}');
+    log.debug('Archive download tasks count: ${archiveDownloadInfos.length}');
 
-    for (ArchiveDownloadedData archive in archives) {
+    for (final archive in archives) {
       if (archive.archiveStatusCode >= ArchiveStatus.unlocking.code && archive.archiveStatusCode <= ArchiveStatus.unpacking.code) {
         downloadArchive(archive, resume: true);
       }
@@ -97,14 +102,14 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     isolateCountListener = ever(downloadSetting.archiveDownloadIsolateCount, (_) => _onIsolateCountChange());
     proxyConfigListener = everAll([networkSetting.proxyAddress, networkSetting.proxyUsername, networkSetting.proxyPassword], (_) => _onProxyConfigChange());
     timeoutListener = everAll([networkSetting.connectTimeout, networkSetting.receiveTimeout], (_) => _onTimeoutChange());
-
-    if (downloadSetting.restoreTasksAutomatically.isTrue) {
-      await restoreTasks();
-    }
   }
 
   @override
-  Future<void> doAfterBeanReady() async {}
+  Future<void> doAfterBeanReady() async {
+    if (downloadSetting.restoreTasksAutomatically.isTrue) {
+      await restoreTasks(automatic: true);
+    }
+  }
 
   @override
   void onClose() {
@@ -156,7 +161,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   Future<void> deleteArchive(int gid) async {
-    ArchiveDownloadedData? archive = archives.firstWhereOrNull((archive) => archive.gid == gid);
+    ArchiveDownloadedData? archive = archiveByGid(gid);
     if (archive != null) {
       log.info('Delete archive: ${archive.title}, original: ${archive.isOriginal}');
 
@@ -179,7 +184,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   Future<void> pauseDownloadArchive(int gid, {bool needReUnlock = false}) async {
-    ArchiveDownloadedData? archive = archives.firstWhereOrNull((archive) => archive.gid == gid);
+    ArchiveDownloadedData? archive = archiveByGid(gid);
     if (archive != null) {
       ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadInfos[gid]!;
       if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code || archiveDownloadInfo.archiveStatus.code >= ArchiveStatus.downloaded.code) {
@@ -205,7 +210,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   Future<void> resumeDownloadArchive(int gid) async {
-    ArchiveDownloadedData? archive = archives.firstWhereOrNull((archive) => archive.gid == gid);
+    ArchiveDownloadedData? archive = archiveByGid(gid);
     if (archive != null) {
       ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadInfos[archive.gid]!;
       if (archiveDownloadInfo.archiveStatus != ArchiveStatus.paused) {
@@ -222,7 +227,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   /// cancel archive to deal with 410
   Future<void> cancelArchive(int gid) async {
-    ArchiveDownloadedData? archive = archives.firstWhereOrNull((a) => a.gid == gid);
+    ArchiveDownloadedData? archive = archiveByGid(gid);
     if (archive != null) {
       ArchiveDownloadInfo archiveDownloadInfo = archiveDownloadInfos[archive.gid]!;
       if (archiveDownloadInfo.archiveStatus.code >= ArchiveStatus.downloaded.code) {
@@ -273,15 +278,14 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return false;
     }
 
-    archiveDownloadInfo.group = group;
-
     if (!allGroups.contains(group)) {
       if (!await _addGroup(group)) {
         return false;
       }
     }
 
-    _sortArchives();
+    archiveDownloadInfo.group = group;
+    _sortedArchives = null;
 
     bool success = await _updateArchiveInDatabase(gid);
     if (!success) {
@@ -315,7 +319,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       await _updateArchiveInfoInDisk(a.gid);
     }
 
-    _sortArchives();
+    _sortedArchives = null;
   }
 
   Future<bool> deleteGroup(String group) async {
@@ -372,7 +376,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       }
     });
 
-    _sortArchives();
+    _sortedArchives = null;
 
     for (ArchiveDownloadedData archive in archives) {
       await _updateArchiveInfoInDisk(archive.gid);
@@ -381,16 +385,17 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   /// Use meta in each archive folder to restore download tasks, then sync to database.
   /// this is used after re-install app, or share download folder to another user.
-  Future<int> restoreTasks() async {
+  Future<int> restoreTasks({bool automatic = false}) async {
     await completed;
+    return _restoreTasksFuture ??= _restoreTasks(automatic).whenComplete(() {
+      _restoreTasksFuture = null;
+    });
+  }
 
-    Directory downloadDir = Directory(downloadSetting.downloadPath.value);
-    if (!await downloadDir.exists()) {
-      return 0;
-    }
-
-    int restoredCount = 0;
-    await for (FileSystemEntity galleryDir in downloadDir.list()) {
+  Future<int> _restoreTasks(bool automatic) async {
+    final entries = await listDownloadRestoreCandidates(automatic: automatic);
+    final restoredIds = <String>[];
+    for (FileSystemEntity galleryDir in entries) {
       if (galleryDir is File) {
         String? migratedDirPath = await _migrateLegacySidecar(galleryDir.path);
         if (migratedDirPath == null) {
@@ -399,34 +404,11 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         galleryDir = Directory(migratedDirPath);
       }
 
-      File metadataFile = File(join(galleryDir.path, metadataFileName));
-
-      /// metadata file does not exist
-      if (!await metadataFile.exists()) {
+      final metadata = await _readArchiveMetadata(galleryDir.path);
+      if (metadata == null) {
         continue;
       }
-
-      Map metadata = jsonDecode(metadataFile.readAsStringSync());
-
-      /// compatible with new field
-      metadata.putIfAbsent('sortOrder', () => 0);
-      metadata.putIfAbsent('archiveStatusCode', () => ArchiveStatus.completed.code);
-      if (metadata['groupName'] == null) {
-        metadata['groupName'] = 'default'.tr;
-      }
-      if (metadata['tags'] == null) {
-        metadata['tags'] = '';
-      }
-      if (metadata['tagRefreshTime'] == null) {
-        metadata['tagRefreshTime'] = DateTime.now().toString();
-      }
-      if (metadata['parseSource'] == null) {
-        metadata['parseSource'] = ArchiveParseSource.official.code;
-      }
-
-      ArchiveDownloadedData archive = ArchiveDownloadedData.fromJson(metadata as Map<String, dynamic>);
-
-      archive = archive.copyWith(archiveStatusCode: ArchiveStatus.completed.code);
+      ArchiveDownloadedData archive = metadata;
 
       /// The scanned unpacking directory is where the unpacked image bytes
       /// actually live. Metadata written before sanitizedTitle has no such field,
@@ -455,7 +437,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         log.info('Repair stale restored archive path, gid: ${archive.gid}');
 
         await _repairRestoredArchiveInfo(archive.gid, restoredSanitizedTitle);
-        restoredCount++;
+        restoredIds.add('$archiveStatusId::${archive.gid}');
         continue;
       }
 
@@ -467,7 +449,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         continue;
       }
 
-      _initArchiveInMemory(archive, sort: false);
+      _initArchiveInMemory(archive, notify: false);
 
       /// Persist the corrected snapshot back to the real unpacking directory's
       /// metadata file so future installs / transfers no longer need to re-apply
@@ -479,14 +461,33 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
         log.error('Save restored archive metadata failed, gid: ${archive.gid}', e, st);
       }
 
-      restoredCount++;
+      restoredIds.add('$archiveStatusId::${archive.gid}');
     }
 
-    if (restoredCount > 0) {
-      _sortArchives();
+    if (restoredIds.isNotEmpty) {
+      update([galleryCountChangedId, ...restoredIds]);
     }
+    return restoredIds.length;
+  }
 
-    return restoredCount;
+  Future<ArchiveDownloadedData?> _readArchiveMetadata(String directory) async {
+    final file = File(join(directory, metadataFileName));
+    try {
+      if (!await file.exists()) {
+        return null;
+      }
+      final metadata = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      metadata['sortOrder'] ??= 0;
+      metadata['archiveStatusCode'] = ArchiveStatus.completed.code;
+      metadata['groupName'] ??= 'default'.tr;
+      metadata['tags'] ??= '';
+      metadata['tagRefreshTime'] ??= DateTime.now().toString();
+      metadata['parseSource'] ??= ArchiveParseSource.official.code;
+      return ArchiveDownloadedData.fromJson(metadata);
+    } catch (e, st) {
+      log.error('读取归档元数据失败', e, st);
+      return null;
+    }
   }
 
   /// Return true only for the stale-path shape created by the old restore bug:
@@ -502,12 +503,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return false;
     }
 
-    final ArchiveDownloadedData? existingData = archives.firstWhereOrNull((a) => a.gid == restoredArchive.gid);
-    if (existingData == null) {
-      return false;
-    }
-
-    final String existingPath = normalize(computeArchiveUnpackingPath(existingData));
+    final String existingPath = normalize(computeArchiveUnpackingPath(existingInfo.archive));
     final String restoredPath = normalize(computeArchiveUnpackingPath(restoredArchive.copyWith(sanitizedTitle: Value(restoredSanitizedTitle))));
 
     if (existingPath == restoredPath || !ArchiveGalleryLayout.hasReadablePages(restoredPath)) {
@@ -526,16 +522,14 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   /// tags, ...). Only the title changes and no unpacked image bytes on disk are
   /// ever deleted.
   Future<void> _repairRestoredArchiveInfo(int gid, String restoredSanitizedTitle) async {
-    final ArchiveDownloadedData? existingData = archives.firstWhereOrNull((a) => a.gid == gid);
+    final ArchiveDownloadedData? existingData = archiveByGid(gid);
     if (existingData == null) {
       return;
     }
 
     final ArchiveDownloadedData repaired = existingData.copyWith(sanitizedTitle: Value(restoredSanitizedTitle));
-    final int index = archives.indexWhere((a) => a.gid == gid);
-    if (index >= 0) {
-      archives[index] = repaired;
-    }
+    archiveDownloadInfos[gid]!.archive = repaired;
+    _sortedArchives = null;
 
     await ArchiveDao.updateArchive(
       ArchiveDownloadedCompanion(
@@ -552,19 +546,18 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   Future<List<GalleryImage>> getUnpackedImages(int gid, {bool computeHash = false}) async {
-    ArchiveDownloadedData archive = archives.firstWhere((a) => a.gid == gid);
+    ArchiveDownloadedData archive = archiveByGid(gid)!;
     Directory directory = Directory(computeArchiveUnpackingPath(archive));
 
-    if (directory.existsSync()) {
-      List<FileSystemEntity> files = await directory.list().toList();
-      List<File> imageFiles = files.whereType<File>().where((file) => FileUtil.isImageExtension(file.path)).toList();
-      if (imageFiles.isNotEmpty) {
-        imageFiles.sort(FileUtil.naturalCompareFile);
-        List<GalleryImage> images = imageFiles
+    if (await directory.exists()) {
+      final names = FileUtil.sortedImageNames(await directory.list().toList());
+      if (names.isNotEmpty) {
+        final folder = relative(directory.path, from: pathService.getVisibleDir().path);
+        final images = names
             .map(
-              (file) => GalleryImage(
+              (name) => GalleryImage(
                 url: '',
-                path: relative(file.path, from: pathService.getVisibleDir().path),
+                path: join(folder, name),
                 downloadStatus: DownloadStatus.downloaded,
               ),
             )
@@ -748,36 +741,24 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     return _existingPackedPath(archive) ?? galleryDirPath;
   }
 
-  void _sortArchives() {
-    archives.sort((a, b) {
-      ArchiveDownloadInfo aInfo = archiveDownloadInfos[a.gid]!;
-      ArchiveDownloadInfo bInfo = archiveDownloadInfos[b.gid]!;
-
-      if (!(aInfo.group == 'default'.tr && bInfo.group == 'default'.tr)) {
-        if (aInfo.group == 'default'.tr) {
+  List<ArchiveDownloadedData> _buildSortedArchives() {
+    final defaultGroup = 'default'.tr;
+    final infos = archiveDownloadInfos.values.toList();
+    infos.sort((a, b) {
+      if (a.group != b.group) {
+        if (a.group == defaultGroup) {
           return 1;
         }
-        if (bInfo.group == 'default'.tr) {
+        if (b.group == defaultGroup) {
           return -1;
         }
+        return a.group.compareTo(b.group);
       }
-
-      int gResult = aInfo.group.compareTo(bInfo.group);
-      if (gResult != 0) {
-        return gResult;
-      }
-
-      int aOrder = aInfo.sortOrder;
-      int bOrder = bInfo.sortOrder;
-      if (aOrder - bOrder != 0) {
-        return aOrder - bOrder;
-      }
-
-      DateTime aTime = DateFormat('yyyy-MM-dd HH:mm:ss').parse(a.insertTime);
-      DateTime bTime = DateFormat('yyyy-MM-dd HH:mm:ss').parse(b.insertTime);
-
-      return bTime.difference(aTime).inMilliseconds;
+      final order = a.sortOrder.compareTo(b.sortOrder);
+      // 数据库与元数据均按年月日时分秒写入，字符串顺序就是时间顺序。
+      return order != 0 ? order : b.archive.insertTime.compareTo(a.archive.insertTime);
     });
+    return infos.map((info) => info.archive).toList(growable: false);
   }
 
   JDownloadTask _generateDownloadTask(String url, ArchiveDownloadedData archive) {
@@ -860,8 +841,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return;
     }
 
-    List<int> gids = archiveDownloadInfos.entries.where((e) => e.value.archiveStatus == ArchiveStatus.waitingIsolate).map((e) => e.key).toList();
-    List<ArchiveDownloadedData> waitingArchives = archives.where((a) => gids.contains(a.gid)).toList();
+    final waitingArchives = archiveDownloadInfos.values.where((info) => info.archiveStatus == ArchiveStatus.waitingIsolate).map((info) => info.archive).toList();
     waitingArchives.sort((a, b) => a.insertTime.compareTo(b.insertTime));
 
     for (ArchiveDownloadedData a in waitingArchives) {
@@ -1329,9 +1309,8 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     List<ArchiveDownloadedData> archives = await ArchiveDao.selectArchives();
 
     for (ArchiveDownloadedData archive in archives) {
-      _initArchiveInMemory(archive, sort: false);
+      _initArchiveInMemory(archive, notify: false);
     }
-    _sortArchives();
   }
 
   Future<ArchiveDownloadedData?> _initArchiveInfo(ArchiveDownloadedData archive) async {
@@ -1415,39 +1394,37 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   // MEMORY
 
-  void _initArchiveInMemory(ArchiveDownloadedData archive, {bool sort = true}) {
+  void _initArchiveInMemory(ArchiveDownloadedData archive, {bool notify = true}) {
     if (!allGroups.contains(archive.groupName)) {
       allGroups.add(archive.groupName);
     }
-    archives.add(archive);
+    _sortedArchives = null;
 
     archiveDownloadInfos[archive.gid] = ArchiveDownloadInfo(
+      archive: archive,
       size: archive.size,
       parseSource: archive.parseSource,
       downloadPageUrl: archive.downloadPageUrl,
       downloadUrl: archive.downloadUrl,
       archiveStatus: ArchiveStatus.fromCode(archive.archiveStatusCode),
-      cancelToken: CancelToken(),
-      speedComputer: SpeedComputer(
-        updateCallback: () => update(['$archiveSpeedComputerId::${archive.gid}::${archive.isOriginal}']),
-      ),
+      onSpeedUpdate: () => update(['$archiveSpeedComputerId::${archive.gid}::${archive.isOriginal}']),
       sortOrder: archive.sortOrder,
       group: archive.groupName,
     );
 
-    if (archive.downloadUrl != null) {
+    // 创建下载器会同步查找临时文件和下载断点，已完成的归档无需恢复下载器。
+    if (archive.downloadUrl != null && archive.archiveStatusCode != ArchiveStatus.completed.code) {
       JDownloadTask downloadTask = archiveDownloadInfos[archive.gid]!.downloadTask = _generateDownloadTask(archive.downloadUrl!, archive);
       archiveDownloadInfos[archive.gid]!.speedComputer.resetDownloadedBytes(downloadTask.currentBytes);
     }
 
-    if (sort) {
-      _sortArchives();
+    if (notify) {
+      update([galleryCountChangedId, '$archiveStatusId::${archive.gid}']);
     }
-    update([galleryCountChangedId, '$archiveStatusId::${archive.gid}']);
   }
 
   Future<void> _deleteArchiveInMemory(int gid) async {
-    archives.removeWhere((a) => a.gid == gid);
+    _sortedArchives = null;
     ArchiveDownloadInfo? archiveDownloadInfo = archiveDownloadInfos.remove(gid);
 
     archiveDownloadInfo?.cancelToken.cancel();
@@ -1469,7 +1446,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   }
 
   Future<void> _updateArchiveInfoInDisk(int gid) async {
-    ArchiveDownloadedData? archive = archives.firstWhereOrNull((a) => a.gid == gid);
+    ArchiveDownloadedData? archive = archiveByGid(gid);
     ArchiveDownloadInfo? archiveDownloadInfo = archiveDownloadInfos[gid];
     if (archive == null || archiveDownloadInfo == null) {
       return;
@@ -1513,6 +1490,8 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 }
 
 class ArchiveDownloadInfo {
+  ArchiveDownloadedData archive;
+
   /// Archive true size is different from which displayed in detail page
   int size;
 
@@ -1524,28 +1503,29 @@ class ArchiveDownloadInfo {
 
   ArchiveStatus archiveStatus;
 
-  CancelToken cancelToken;
+  late CancelToken cancelToken = CancelToken();
 
   JDownloadTask? downloadTask;
 
   Completer? downloadCompleter;
 
-  SpeedComputer speedComputer;
+  final void Function() onSpeedUpdate;
+  late final SpeedComputer speedComputer = SpeedComputer(updateCallback: onSpeedUpdate);
 
   int sortOrder;
 
   String group;
 
   ArchiveDownloadInfo({
+    required this.archive,
     required this.size,
     required this.parseSource,
     this.downloadPageUrl,
     this.downloadUrl,
     required this.archiveStatus,
-    required this.cancelToken,
     this.downloadTask,
     this.downloadCompleter,
-    required this.speedComputer,
+    required this.onSpeedUpdate,
     required this.sortOrder,
     required this.group,
   });

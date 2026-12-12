@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/config/ui_config.dart';
-import 'package:jhentai/src/extension/widget_extension.dart';
 import 'package:jhentai/src/model/gallery_url.dart';
 import 'package:jhentai/src/pages/download/mixin/gallery/gallery_download_page_mixin.dart';
 import 'package:jhentai/src/service/super_resolution_service.dart' as srs;
 import 'package:jhentai/src/setting/preference_setting.dart';
 import 'package:jhentai/src/setting/style_setting.dart';
 import 'package:jhentai/src/widget/grouped_list.dart';
-import '../../../../database/database.dart';
 import '../../../../mixin/scroll_to_top_page_mixin.dart';
 import '../../../../model/gallery_image.dart';
 import '../../../../routes/routes.dart';
@@ -64,7 +62,7 @@ class GalleryListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
       centerTitle: true,
       leading: styleSetting.isInV2Layout
           ? IconButton(
-              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : Icon(Icons.menu, size: 20),
+              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : const Icon(Icons.menu, size: 20),
               onPressed: () {
                 if (isRouteAtTop(Routes.download)) {
                   backRoute(currentRoute: Routes.download);
@@ -151,13 +149,14 @@ class GalleryListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
             builder: (_, __) => !state.displayGroupsCompleter.isCompleted
                 ? const Center()
                 : GroupedList<String, GalleryDownloadInfo>(
+                    itemExtent: UIConfig.downloadPageCardHeight + 2 * UIConfig.downloadPageCardMargin,
                     maxGalleryNum4Animation: performanceSetting.maxGalleryNum4Animation.value,
                     scrollController: state.scrollController,
                     controller: state.groupedListController,
                     groups: Map.fromEntries(logic.downloadService.allGroups.map((e) => MapEntry(e, state.displayGroups.contains(e)))),
                     elements: logic.downloadService.galleries,
                     elementGroup: (GalleryDownloadInfo gallery) => gallery.group,
-                    groupBuilder: (context, groupName, isOpen) => _groupBuilder(context, groupName, isOpen).marginAll(5),
+                    groupBuilder: (context, groupName, isOpen, count) => _groupBuilder(context, groupName, isOpen, count).marginAll(5),
                     elementBuilder: (BuildContext context, String group, GalleryDownloadInfo gallery, isOpen) => _itemBuilder(context, gallery),
                     groupUniqueKey: (String group) => group,
                     elementUniqueKey: (GalleryDownloadInfo gallery) => gallery.gid.toString(),
@@ -168,7 +167,7 @@ class GalleryListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
     );
   }
 
-  Widget _groupBuilder(BuildContext context, String groupName, bool isOpen) {
+  Widget _groupBuilder(BuildContext context, String groupName, bool isOpen, int count) {
     return GestureDetector(
       onTap: () => logic.toggleDisplayGroups(groupName),
       onLongPress: () => logic.handleLongPressGroup(groupName),
@@ -184,7 +183,7 @@ class GalleryListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
           children: [
             const SizedBox(width: UIConfig.downloadPageGroupHeaderWidth, child: Center(child: Icon(Icons.folder_open))),
             Text(
-              '$groupName${'(' + logic.downloadService.galleriesWithGroup(groupName).length.toString() + ')'}',
+              '$groupName($count)',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -203,7 +202,7 @@ class GalleryListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
       child: GestureDetector(
         onSecondaryTapDown: (details) => logic.handleLongPressOrSecondaryTapItem(gallery, context, position: details.globalPosition),
         onLongPressStart: (details) => logic.handleLongPressOrSecondaryTapItem(gallery, context, position: details.globalPosition),
-        child: _buildCard(context, gallery).marginAll(5),
+        child: _buildCard(context, gallery).marginAll(UIConfig.downloadPageCardMargin),
       ),
     );
   }

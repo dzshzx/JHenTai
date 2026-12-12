@@ -71,3 +71,10 @@ When validation cannot run because Flutter/Dart tooling is unavailable, document
 - Are user-visible strings localized through `.tr` or l10n files?
 - Are credentials, cookies, and API secrets kept out of logs?
 - Are parser-heavy or CPU-heavy response transformations kept out of the UI thread where existing code uses `isolateService`?
+
+## Download library startup
+
+- `doInitBean()` indexes database rows. Only unfinished archives need downloader recovery, since creating a downloader probes the filesystem synchronously.
+- `doAfterBeanReady()` calls `restoreTasks(automatic: true)` when enabled. Concurrent scans of the same root share only the in-flight directory listing. Manual `restoreTasks()` checks metadata even in known directories.
+- Compare the full directory path. Matching only the gallery ID would skip a renamed directory that can repair a stale path. A legacy archive sidecar must still reach the migration code.
+- `archiveByGid` reads the live index. Invalidate the sorted snapshot on membership, path, group or order changes. Test mixed downloads, paused rows, renamed directories, concurrent restore and deletion with `flutter test test/archive_library_test.dart`.

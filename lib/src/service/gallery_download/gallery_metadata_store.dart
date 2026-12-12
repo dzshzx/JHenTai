@@ -117,8 +117,8 @@ class _GalleryMetadataStore {
   /// all compatibility back-fills (missing fields, sanitizedTitle, recomputed
   /// image paths after download-location change, and the downloaded-status
   /// sanity check).
-  static ({GalleryDownloadedData gallery, List<GalleryImage?> images})? readForRestore(io.Directory galleryDir) {
-    final Map<String, dynamic>? raw = read(galleryDir);
+  static Future<({GalleryDownloadedData gallery, List<GalleryImage?> images})?> readForRestore(io.Directory galleryDir) async {
+    final Map<String, dynamic>? raw = await read(galleryDir);
     if (raw == null) {
       return null;
     }
@@ -164,14 +164,14 @@ class _GalleryMetadataStore {
   /// Read + parse the metadata file in [galleryDir]. Returns null if the file
   /// is missing or unparseable. Compatibility back-fills (for fields added in
   /// later versions) are applied to the gallery map before returning.
-  static Map<String, dynamic>? read(io.Directory galleryDir) {
+  static Future<Map<String, dynamic>?> read(io.Directory galleryDir) async {
     io.File metadataFile = io.File(path.join(galleryDir.path, metadataFileName));
-    if (!metadataFile.existsSync()) {
+    if (!await metadataFile.exists()) {
       return null;
     }
 
     try {
-      Map metadata = jsonDecode(metadataFile.readAsStringSync());
+      Map metadata = jsonDecode(await metadataFile.readAsString());
 
       /// compatible with new field
       (metadata['gallery'] as Map).putIfAbsent('downloadOriginalImage', () => false);

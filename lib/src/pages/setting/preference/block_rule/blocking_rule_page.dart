@@ -61,7 +61,7 @@ class BlockingRulePage extends StatelessWidget {
                       elements: state.groupedRules.values.toList(),
                       elementGroup: (List<LocalBlockRule> rules) =>
                           '${rules.first.target.desc.tr}${rules.length > 1 ? '' : ' - ' + rules.first.attribute.desc.tr}',
-                      groupBuilder: (context, group, isOpen) => _groupBuilder(context, group, isOpen).marginAll(5),
+                      groupBuilder: (context, group, isOpen, _) => _groupBuilder(context, group, isOpen).marginAll(5),
                       elementBuilder: (BuildContext context, String group, List<LocalBlockRule> rules, isOpen) => _elementBuilder(context, group, rules),
                       groupUniqueKey: (String group) => group,
                       elementUniqueKey: (List<LocalBlockRule> rules) => rules.first.groupId!,

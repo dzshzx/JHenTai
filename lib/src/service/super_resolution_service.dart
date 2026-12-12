@@ -70,7 +70,7 @@ class SuperResolutionService extends GetxController with JHLifeCircleBeanErrorCa
         SuperResolutionInfo(
           SuperResolutionType.values[data.type],
           SuperResolutionStatus.values[data.status],
-          data.imageStatuses.split(SuperResolutionInfo.imageStatusesSeparator).map((e) => int.parse(e)).map((index) => SuperResolutionStatus.values[index]).toList(),
+          data.imageStatuses.split(SuperResolutionInfo.imageStatusesSeparator).map(int.parse).map((index) => SuperResolutionStatus.values[index]).toList(),
         ),
       );
     }
@@ -258,7 +258,7 @@ class SuperResolutionService extends GetxController with JHLifeCircleBeanErrorCa
       }
       dirPath = join(DownloadPathResolver.computeGalleryDownloadAbsolutePath(gallery.toGalleryDownloadedData()), imageDirName);
     } else {
-      ArchiveDownloadedData? archive = archiveDownloadService.archives.firstWhereOrNull((a) => a.gid == gid);
+      ArchiveDownloadedData? archive = archiveDownloadService.archiveByGid(gid);
       if (archive == null) {
         return;
       }

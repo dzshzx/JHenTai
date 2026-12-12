@@ -48,7 +48,7 @@ mixin GridBasePage on StatelessWidget implements Scroll2TopPageMixin {
       centerTitle: true,
       leading: styleSetting.isInV2Layout
           ? IconButton(
-              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : Icon(Icons.menu, size: 20),
+              icon: isRouteAtTop(Routes.download) ? const Icon(Icons.arrow_back) : const Icon(Icons.menu, size: 20),
               onPressed: () {
                 if (isRouteAtTop(Routes.download)) {
                   backRoute(currentRoute: Routes.download);
@@ -77,68 +77,76 @@ mixin GridBasePage on StatelessWidget implements Scroll2TopPageMixin {
           onNotification: logic.onUserScroll,
           child: EHWheelSpeedController(
             controller: state.scrollController,
-            child: Obx(
-              () => DraggableGridViewBuilder(
-                key: PageStorageKey(state.currentGroup),
-                controller: state.scrollController,
-                padding: const EdgeInsets.only(left: 12, right: 16, bottom: 24),
-                children: getChildren(context),
-                dragFeedback: (List<DraggableGridItem> list, int index) {
-                  return SizedBox(
-                    width: 150,
-                    height: 200,
-                    child: Center(child: DefaultTextStyle(style: DefaultTextStyle.of(context).style, child: list[index].child)),
-                  );
-                },
-                dragPlaceHolder: (_, __) {
-                  return PlaceHolderWidget(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: UIConfig.downloadPageGridViewCardDragBorderColor(context), width: 1.2),
-                      ),
-                    ),
-                  );
-                },
-                dragCompletion: (_, int beforeIndex, int afterIndex) async {
-                  if (state.isAtRoot) {
-                    await logic.saveGroupOrderAfterDrag(beforeIndex, afterIndex);
-                  } else {
-                    await logic.saveGalleryOrderAfterDrag(beforeIndex - 1, afterIndex - 1);
-                  }
-                },
-                gridDelegate: state.isAtRoot
-                    ? styleSetting.crossAxisCountInGridDownloadPageForGroup.value == null
-                        ? const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: UIConfig.downloadPageGridViewCardWidth,
-                            mainAxisSpacing: 24,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
-                          )
-                        : SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: styleSetting.crossAxisCountInGridDownloadPageForGroup.value!,
-                            mainAxisSpacing: 24,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
-                          )
-                    : styleSetting.crossAxisCountInGridDownloadPageForGallery.value == null
-                        ? const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: UIConfig.downloadPageGridViewCardWidth,
-                            mainAxisSpacing: 24,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
-                          )
-                        : SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: styleSetting.crossAxisCountInGridDownloadPageForGallery.value!,
-                            mainAxisSpacing: 24,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
-                          ),
-              ),
-            ),
+            child: Obx(() => _buildGrid(context)),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildGrid(BuildContext context) {
+    final count = state.isAtRoot ? styleSetting.crossAxisCountInGridDownloadPageForGroup.value : styleSetting.crossAxisCountInGridDownloadPageForGallery.value;
+    final SliverGridDelegate delegate = count == null
+        ? const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: UIConfig.downloadPageGridViewCardWidth,
+            mainAxisSpacing: 24,
+            crossAxisSpacing: 12,
+            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
+          )
+        : SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: count,
+            mainAxisSpacing: 24,
+            crossAxisSpacing: 12,
+            childAspectRatio: UIConfig.downloadPageGridViewCardAspectRatio,
+          );
+    const padding = EdgeInsets.only(left: 12, right: 16, bottom: 24);
+    final key = PageStorageKey(state.currentGroup);
+    final items = gridItems();
+
+    // 只有拖拽排序需要一次拿到整个分组，浏览时让 GridView 按视口创建卡片。
+    if (!state.inEditMode) {
+      return GridView.builder(
+        key: key,
+        controller: state.scrollController,
+        padding: padding,
+        gridDelegate: delegate,
+        itemCount: items.count,
+        itemBuilder: items.builder,
+      );
+    }
+    return DraggableGridViewBuilder(
+      key: key,
+      controller: state.scrollController,
+      padding: padding,
+      gridDelegate: delegate,
+      children: List.generate(
+        items.count,
+        (index) => DraggableGridItem(child: items.builder(context, index), isDraggable: state.isAtRoot || index != 0),
+      ),
+      dragFeedback: (List<DraggableGridItem> list, int index) {
+        return SizedBox(
+          width: 150,
+          height: 200,
+          child: Center(child: DefaultTextStyle(style: DefaultTextStyle.of(context).style, child: list[index].child)),
+        );
+      },
+      dragPlaceHolder: (_, __) {
+        return PlaceHolderWidget(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: UIConfig.downloadPageGridViewCardDragBorderColor(context), width: 1.2),
+            ),
+          ),
+        );
+      },
+      dragCompletion: (_, int beforeIndex, int afterIndex) async {
+        if (state.isAtRoot) {
+          await logic.saveGroupOrderAfterDrag(beforeIndex, afterIndex);
+        } else {
+          await logic.saveGalleryOrderAfterDrag(beforeIndex - 1, afterIndex - 1);
+        }
+      },
     );
   }
 
@@ -150,40 +158,31 @@ mixin GridBasePage on StatelessWidget implements Scroll2TopPageMixin {
     return null;
   }
 
-  List<DraggableGridItem> getChildren(BuildContext context) {
+  ({int count, IndexedWidgetBuilder builder}) gridItems() {
     if (state.isAtRoot) {
-      return state.allRootGroups
-          .map((groupName) => DraggableGridItem(
-                child: groupBuilder(context, groupName, state.inEditMode),
-                isDraggable: state.inEditMode,
-              ))
-          .toList();
+      final groups = state.allRootGroups;
+      return (count: groups.length, builder: (context, index) => groupBuilder(context, groups[index], state.inEditMode));
     }
 
-    DraggableGridItem returnWidget = DraggableGridItem(
-      child: ReturnWidget(
-        onTap: () {
-          state.inEditMode = false;
-          logic.backGroup();
-        },
-      ),
+    final galleries = state.currentGalleryObjects;
+    return (
+      count: galleries.length + 1,
+      builder: (context, index) {
+        if (index == 0) {
+          return ReturnWidget(onTap: () {
+            state.inEditMode = false;
+            logic.backGroup();
+          });
+        }
+        final gallery = galleries[index - 1];
+        return GetBuilder<GridBasePageLogic>(
+          global: false,
+          init: logic,
+          id: '${logic.galleryId}::${gallery.gid}',
+          builder: (_) => galleryBuilder(context, gallery, state.inEditMode),
+        );
+      },
     );
-
-    List<DraggableGridItem> galleryWidgets = state.currentGalleryObjects
-        .map(
-          (gallery) => DraggableGridItem(
-            child: GetBuilder<GridBasePageLogic>(
-              global: false,
-              init: logic,
-              id: '${logic.galleryId}::${gallery.gid}',
-              builder: (_) => galleryBuilder(context, gallery, state.inEditMode),
-            ),
-            isDraggable: state.inEditMode,
-          ),
-        )
-        .toList();
-
-    return [returnWidget, ...galleryWidgets];
   }
 
   GridGroup groupBuilder(BuildContext context, String groupName, bool inEditMode);

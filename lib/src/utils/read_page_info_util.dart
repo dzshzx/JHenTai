@@ -132,7 +132,7 @@ AdjacentGallery? findAdjacentArchive(int gid, bool next) {
   return AdjacentGallery(
     title: adjacent.title,
     loadReadPageInfo: () async {
-      ArchiveDownloadedData? archive = archiveDownloadService.archives.firstWhereOrNull((archive) => archive.gid == adjacent.gid);
+      ArchiveDownloadedData? archive = archiveDownloadService.archiveByGid(adjacent.gid);
       if (archive == null || archiveDownloadService.archiveDownloadInfos[archive.gid]?.archiveStatus != ArchiveStatus.completed) {
         return null;
       }

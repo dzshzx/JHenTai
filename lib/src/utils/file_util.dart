@@ -25,33 +25,40 @@ class FileUtil {
     return naturalCompare(basenameWithoutExtension(aFile.path), basenameWithoutExtension(bFile.path));
   }
 
-  static int naturalCompare(String a, String b) {
-    List<RegExpMatch> aParts = RegExp(r'(\d+|\D+)').allMatches(a).toList();
-    List<RegExpMatch> bParts = RegExp(r'(\d+|\D+)').allMatches(b).toList();
+  /// 自然排序只用文件名，每页只拆一次数字和文字，避免在每次比较时反复拆路径。
+  static List<String> sortedImageNames(Iterable<FileSystemEntity> entries) {
+    final images = [
+      for (final file in entries.whereType<File>())
+        if (isImageExtension(file.path)) (name: basename(file.path), parts: _parts(basenameWithoutExtension(file.path))),
+    ];
+    images.sort((a, b) => _compareParts(a.parts, b.parts));
+    return images.map((image) => image.name).toList(growable: false);
+  }
 
-    var minParts = aParts.length < bParts.length ? aParts.length : bParts.length;
+  static final _partPattern = RegExp(r'(\d+|\D+)');
 
-    for (var i = 0; i < minParts; i++) {
-      String aPart = aParts[i].group(0)!;
-      String bPart = bParts[i].group(0)!;
+  static List<(String, int?)> _parts(String name) {
+    return _partPattern.allMatches(name).map((match) {
+      final text = match[0]!;
+      return (text, int.tryParse(text));
+    }).toList(growable: false);
+  }
 
-      if (aPart == bPart) {
+  static int naturalCompare(String a, String b) => _compareParts(_parts(a), _parts(b));
+
+  static int _compareParts(List<(String, int?)> a, List<(String, int?)> b) {
+    for (var i = 0; i < a.length && i < b.length; i++) {
+      final (left, aNumber) = a[i];
+      final (right, bNumber) = b[i];
+      if (left == right) {
         continue;
       }
-
-      int? aNum = int.tryParse(aPart);
-      int? bNum = int.tryParse(bPart);
-
-      if (aNum != null && bNum != null && aNum - bNum != 0) {
-        return aNum - bNum;
+      if (aNumber != null && bNumber != null && aNumber != bNumber) {
+        return aNumber.compareTo(bNumber);
       }
-
-      if (aPart.compareTo(bPart) != 0) {
-        return aPart.compareTo(bPart);
-      }
+      return left.compareTo(right);
     }
-
-    return aParts.length - bParts.length;
+    return a.length.compareTo(b.length);
   }
 
   static Future<String> computeSha1Hash(File file) {

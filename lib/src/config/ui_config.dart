@@ -308,6 +308,7 @@ class UIConfig {
 
   static const double downloadPageGroupHeaderWidth = 100;
   static const double downloadPageCardHeight = 130;
+  static const double downloadPageCardMargin = 5;
 
   static Color downloadPageCardSelectedColor(BuildContext context) => Theme.of(context).colorScheme.primaryContainer;
 

@@ -60,9 +60,8 @@ class ArchiveListDownloadPageLogic extends GetxController
       state.displayGroups.add(groupName);
     }
 
-    await localConfigService.write(configKey: ConfigEnum.displayArchiveGroups, value: jsonEncode(state.displayGroups.toList()));
-
     state.groupedListController.toggleGroup(groupName);
+    await localConfigService.write(configKey: ConfigEnum.displayArchiveGroups, value: jsonEncode(state.displayGroups.toList()));
   }
 
   @override

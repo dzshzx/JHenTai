@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_draggable_gridview/flutter_draggable_gridview.dart';
 import 'package:get/get.dart';
 import 'package:jhentai/src/mixin/scroll_to_top_page_mixin.dart';
 import 'package:jhentai/src/pages/download/download_base_page.dart';
@@ -75,14 +74,23 @@ class LocalGalleryGridPage extends StatelessWidget with Scroll2TopPageMixin, Gri
   }
 
   @override
-  List<DraggableGridItem> getChildren(BuildContext context) {
-    return logic.isAtRootPath
-        ? localGalleryService.rootDirectories.map((dir) => DraggableGridItem(child: groupBuilder(context, dir, false))).toList()
-        : [
-            DraggableGridItem(child: ReturnWidget(onTap: logic.backRoute)),
-            ...?localGalleryService.path2SubDir[logic.currentPath]?.map((subDir) => DraggableGridItem(child: groupBuilder(context, subDir, false))),
-            ...state.currentGalleryObjects.map((gallery) => DraggableGridItem(child: galleryBuilder(context, gallery, false))),
-          ];
+  ({int count, IndexedWidgetBuilder builder}) gridItems() {
+    final isRoot = logic.isAtRootPath;
+    final dirs = isRoot ? localGalleryService.rootDirectories : localGalleryService.path2SubDir[logic.currentPath] ?? const <String>[];
+    final galleries = isRoot ? const <LocalGallery>[] : state.currentGalleryObjects;
+    return (
+      count: (isRoot ? 0 : 1) + dirs.length + galleries.length,
+      builder: (context, index) {
+        if (!isRoot && index == 0) {
+          return ReturnWidget(onTap: logic.backRoute);
+        }
+        final offset = isRoot ? index : index - 1;
+        if (offset < dirs.length) {
+          return groupBuilder(context, dirs[offset], false);
+        }
+        return galleryBuilder(context, galleries[offset - dirs.length], false);
+      },
+    );
   }
 
   @override
