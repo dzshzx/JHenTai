@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -46,7 +44,7 @@ class GroupedList<G, E> extends StatefulWidget {
 class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   late Map<G, bool> _groups;
   late Map<G, List<E>> _group2Elements;
-  final Map<String, Completer<void>> _deletingElements = {};
+  final _removals = FadeSlideRemovalController();
   final Set<G> _animatingGroups = {};
 
   @override
@@ -59,15 +57,7 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   @override
   void dispose() {
     widget.controller?.detach();
-    _completePendingRemovals();
     super.dispose();
-  }
-
-  void _completePendingRemovals() {
-    for (final completer in _deletingElements.values) {
-      completer.complete();
-    }
-    _deletingElements.clear();
   }
 
   @override
@@ -93,9 +83,7 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
 
   @override
   Widget build(BuildContext context) {
-    // 切走标签页会暂停退场动画，已确认的删除不能一直等到用户回来。
-    if ((_deletingElements.isNotEmpty || _animatingGroups.isNotEmpty) && !TickerMode.valuesOf(context).enabled) {
-      _completePendingRemovals();
+    if (_animatingGroups.isNotEmpty && !TickerMode.valuesOf(context).enabled) {
       _animatingGroups.clear();
     }
     final List<Widget> slivers = [];
@@ -126,13 +114,11 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
           final String id = widget.elementUniqueKey(element);
           return FadeSlideWidget(
             key: ValueKey(id),
-            show: entry.value && !_deletingElements.containsKey(id),
+            removalController: _removals,
+            show: entry.value,
             animateWhenInitialization: entry.value && _animatingGroups.contains(group),
             child: child,
-            afterAnimation: (show, isInit) {
-              if (!show && !isInit) {
-                _deletingElements.remove(id)?.complete();
-              }
+            afterAnimation: (show, _) {
               if (!mounted || _groups[group] != show || !_animatingGroups.contains(group)) {
                 return;
               }
@@ -169,10 +155,7 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
       setState(() => elements?.remove(element));
       return Future.value();
     }
-    final String id = widget.elementUniqueKey(element);
-    final completer = _deletingElements.putIfAbsent(id, Completer<void>.new);
-    setState(() {});
-    return completer.future;
+    return _removals.dismiss(ValueKey(widget.elementUniqueKey(element)));
   }
 
   void toggleGroup(G group) {
@@ -207,9 +190,7 @@ class GroupedListController<G, E> {
   }
 
   Future<void> removeElement(E element) {
-    assert(isAttached);
-
-    return _groupedListState!.removeElement(element);
+    return _groupedListState?.removeElement(element) ?? Future.value();
   }
 
   void toggleGroup(G group) {

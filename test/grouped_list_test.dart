@@ -92,6 +92,44 @@ void main() {
     expect(finished, isTrue);
   });
 
+  testWidgets('删除途中分组从 30 本变成 31 本，退场动画被替换也会完成删除', (tester) async {
+    await tester.pumpWidget(list(count: 30, open: true));
+    int completions = 0;
+    controller.removeElement(1).then((_) => completions++);
+    await tester.pump();
+    expect(completions, 0);
+    await tester.pumpWidget(list(count: 31, open: true));
+    await tester.pumpAndSettle();
+    expect(completions, 1);
+    expect(find.byType(SliverFixedExtentList), findsOneWidget);
+  });
+
+  testWidgets('删除途中卡片滑出缓存区或尚未挂载时，删除不依赖后续帧', (tester) async {
+    await tester.pumpWidget(list(count: 30, open: true));
+    int completions = 0;
+    controller.removeElement(0).then((_) => completions++);
+    await tester.pump();
+    expect(completions, 0);
+    scroll.jumpTo(2000);
+    await tester.pumpAndSettle();
+    expect(find.text('item 0', skipOffstage: false), findsNothing);
+    expect(completions, 1);
+    controller.removeElement(2).then((_) => completions++);
+    await tester.pumpAndSettle();
+    expect(completions, 2);
+  });
+
+  testWidgets('确认删除后立即离开页面，动画取消也只完成一次', (tester) async {
+    await tester.pumpWidget(list(count: 4, open: true));
+    int completions = 0;
+    controller.removeElement(1).then((_) => completions++);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(completions, 1);
+    expect(controller.isAttached, isFalse);
+    await controller.removeElement(1);
+  });
+
   testWidgets('初始收起的小组不加载卡片，退场动画结束后移除内容', (tester) async {
     await tester.pumpWidget(list(count: 4));
     expect(built, isEmpty);

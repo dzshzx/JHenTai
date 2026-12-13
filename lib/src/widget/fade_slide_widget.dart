@@ -3,6 +3,15 @@ import 'package:simple_animations/animation_mixin/animation_mixin.dart';
 
 typedef AfterAnimationCallBack = void Function(bool show, bool isInit);
 
+/// 只等待仍在屏幕上、可以播放退场动画的卡片。确认删除后，不依赖下一次构建来启动动画。
+class FadeSlideRemovalController {
+  final _mounted = <Key, _FadeSlideWidgetState>{};
+
+  Future<void> dismiss(Key key) async {
+    await _mounted[key]?._dismiss();
+  }
+}
+
 class FadeSlideWidget extends StatefulWidget {
   final Widget child;
 
@@ -22,6 +31,7 @@ class FadeSlideWidget extends StatefulWidget {
   final Axis axis;
 
   final AfterAnimationCallBack? afterAnimation;
+  final FadeSlideRemovalController? removalController;
 
   const FadeSlideWidget({
     Key? key,
@@ -39,7 +49,9 @@ class FadeSlideWidget extends StatefulWidget {
     this.slideCurve = Curves.linear,
     this.axis = Axis.vertical,
     this.afterAnimation,
-  }) : super(key: key);
+    this.removalController,
+  })  : assert(removalController == null || key != null),
+        super(key: key);
 
   @override
   State<FadeSlideWidget> createState() => _FadeSlideWidgetState();
@@ -47,6 +59,7 @@ class FadeSlideWidget extends StatefulWidget {
 
 class _FadeSlideWidgetState extends State<FadeSlideWidget> with AnimationMixin {
   bool show = false;
+  bool _removing = false;
 
   late Animation<double> fadeAnimation =
       Tween<double>(begin: widget.opacityFrom, end: widget.opacityTo).animate(CurvedAnimation(parent: controller, curve: widget.opacityCurve));
@@ -58,6 +71,7 @@ class _FadeSlideWidgetState extends State<FadeSlideWidget> with AnimationMixin {
   @override
   void initState() {
     super.initState();
+    widget.removalController?._mounted[widget.key!] = this;
 
     show = widget.show;
     controller.duration = widget.duration;
@@ -79,9 +93,47 @@ class _FadeSlideWidgetState extends State<FadeSlideWidget> with AnimationMixin {
     }
   }
 
+  Future<void> _dismiss() async {
+    if (!mounted || !show || disableAnimation || !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    _removing = true;
+    try {
+      await controller.reverse().orCancel;
+    } on TickerCanceled {
+      // 切换布局或滑出缓存区会销毁动画，已确认的删除仍然继续。
+    } finally {
+      _removing = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_removing && !TickerMode.valuesOf(context).enabled) {
+      controller.stop();
+    }
+  }
+
+  void _detach(FadeSlideRemovalController? owner) {
+    if (owner != null && owner._mounted[widget.key] == this) {
+      owner._mounted.remove(widget.key);
+    }
+  }
+
+  @override
+  void dispose() {
+    _detach(widget.removalController);
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(covariant FadeSlideWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.removalController != oldWidget.removalController) {
+      _detach(oldWidget.removalController);
+      widget.removalController?._mounted[widget.key!] = this;
+    }
 
     if (oldWidget.show == widget.show) {
       return;

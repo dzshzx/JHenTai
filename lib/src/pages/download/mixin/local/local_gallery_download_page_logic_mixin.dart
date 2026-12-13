@@ -53,13 +53,11 @@ mixin LocalGalleryDownloadPageLogicMixin on GetxController {
   Future<void> handleRemoveItem(LocalGallery gallery) async {
     bool? result = await Get.dialog(EHDialog(title: 'deleteLocalGalleryHint'.tr + '?'));
     if (result == true) {
-      doRemoveItem(gallery);
+      await doRemoveItem(gallery);
     }
   }
 
-  Future<void> doRemoveItem(LocalGallery gallery) async {
-    update([bodyId]);
-  }
+  Future<void> doRemoveItem(LocalGallery gallery);
 
   void pushRoute(String dirName) {
     currentPath = join(currentPath, dirName);

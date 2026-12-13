@@ -166,22 +166,16 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
 
   Widget galleryItemBuilder(BuildContext context, LocalGallery gallery) {
     return Slidable(
-      key: Key(gallery.title),
+      key: ValueKey(gallery.path),
       endActionPane: _buildEndActionPane(context, gallery),
       child: GestureDetector(
         onSecondaryTapDown: (details) => logic.showBottomSheet(gallery, context, position: details.globalPosition),
         onLongPressStart: (details) => logic.showBottomSheet(gallery, context, position: details.globalPosition),
         child: FadeSlideWidget(
-          show: !state.removedGalleryTitles.contains(gallery.title),
+          key: ValueKey(gallery.path),
+          removalController: state.removals,
+          show: true,
           child: _buildGallery(gallery, context).marginAll(5),
-          afterAnimation: (bool show, bool isInit) {
-            if (!show && !isInit) {
-              Get.engine.addPostFrameCallback(
-                (_) => localGalleryService.deleteGallery(gallery, state.currentPath),
-              );
-              state.removedGalleryTitles.remove(gallery.title);
-            }
-          },
         ),
       ),
     );

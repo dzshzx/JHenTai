@@ -87,3 +87,5 @@ If Flutter tooling is unavailable in the environment, record the failed command 
 ## Large download groups
 
 A collapsed group whose size exceeds `maxGalleryNum4Animation` must omit its item sliver. A zero-height child still gets built and leaves the viewport asking for another child. For fixed-height cards, `GroupedList.itemExtent` includes both vertical margins. Keep the animated, variable-height path for small groups. Verify the number of built items after collapse and a long jump with `flutter test test/grouped_list_test.dart`.
+
+After deletion is confirmed, wait only for a mounted, active card's exit animation. `FadeSlideRemovalController.dismiss` completes when the animation finishes, the card is disposed, or the tab is muted. Test crossing the animation threshold while deleting, and keep the original parent directory for local gallery deletion.
