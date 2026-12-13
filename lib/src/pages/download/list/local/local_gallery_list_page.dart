@@ -97,49 +97,40 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
         id: logic.bodyId,
         builder: (_) => LoadingStateIndicator(
           loadingState: localGalleryService.loadingState,
-          successWidgetBuilder: () => NotificationListener<UserScrollNotification>(
-            onNotification: logic.onUserScroll,
-            child: EHWheelSpeedController(
-              controller: state.scrollController,
-              child: ListView.builder(
-                controller: state.scrollController,
-                padding: const EdgeInsets.only(bottom: 80),
-                itemCount: logic.computeItemCount(),
-                itemBuilder: (context, index) {
-                  if (logic.isAtRootPath) {
-                    return rootDirectoryItemBuilder(context, index);
-                  }
-
-                  if (index == 0) {
-                    return parentDirectoryItemBuilder(context);
-                  }
-
-                  index--;
-
-                  if (index < logic.computeCurrentDirectoryCount()) {
-                    return childDirectoryItemBuilder(context, index);
-                  }
-
-                  return galleryItemBuilder(context, index - logic.computeCurrentDirectoryCount());
-                },
-              ),
-            ),
-          ),
+          successWidgetBuilder: _buildList,
         ),
       ),
     );
   }
 
-  Widget rootDirectoryItemBuilder(BuildContext context, int index) {
-    String childPath = logic.computeChildPath(index);
+  Widget _buildList() {
+    final items = logic.localItems(
+      parent: parentDirectoryItemBuilder,
+      directory: _directoryItemBuilder,
+      gallery: galleryItemBuilder,
+    );
+    return NotificationListener<UserScrollNotification>(
+      onNotification: logic.onUserScroll,
+      child: EHWheelSpeedController(
+        controller: state.scrollController,
+        child: ListView.builder(
+          controller: state.scrollController,
+          padding: const EdgeInsets.only(bottom: 80),
+          itemCount: items.count,
+          itemBuilder: items.builder,
+        ),
+      ),
+    );
+  }
 
+  Widget _directoryItemBuilder(BuildContext context, String childPath) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => logic.pushRoute(childPath),
       child: _buildDirectory(
         context,
         logic.isAtRootPath ? childPath : p.relative(childPath, from: state.currentPath),
-        Icons.folder_special,
+        logic.isAtRootPath ? Icons.folder_special : Icons.folder_open,
       ).marginAll(5),
     );
   }
@@ -149,20 +140,6 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
       behavior: HitTestBehavior.opaque,
       onTap: logic.backRoute,
       child: _buildDirectory(context, '/..', Icons.keyboard_return).marginAll(5),
-    );
-  }
-
-  Widget childDirectoryItemBuilder(BuildContext context, int index) {
-    String childPath = logic.computeChildPath(index);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => logic.pushRoute(childPath),
-      child: _buildDirectory(
-        context,
-        logic.isAtRootPath ? childPath : p.relative(childPath, from: state.currentPath),
-        Icons.folder_open,
-      ).marginAll(5),
     );
   }
 
@@ -187,9 +164,7 @@ class LocalGalleryListPage extends StatelessWidget with Scroll2TopPageMixin {
     );
   }
 
-  Widget galleryItemBuilder(BuildContext context, int index) {
-    LocalGallery gallery = localGalleryService.path2GalleryDir[state.currentPath]![index];
-
+  Widget galleryItemBuilder(BuildContext context, LocalGallery gallery) {
     return Slidable(
       key: Key(gallery.title),
       endActionPane: _buildEndActionPane(context, gallery),

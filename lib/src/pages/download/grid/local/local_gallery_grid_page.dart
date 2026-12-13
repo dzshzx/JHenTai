@@ -75,21 +75,10 @@ class LocalGalleryGridPage extends StatelessWidget with Scroll2TopPageMixin, Gri
 
   @override
   ({int count, IndexedWidgetBuilder builder}) gridItems() {
-    final isRoot = logic.isAtRootPath;
-    final dirs = isRoot ? localGalleryService.rootDirectories : localGalleryService.path2SubDir[logic.currentPath] ?? const <String>[];
-    final galleries = isRoot ? const <LocalGallery>[] : state.currentGalleryObjects;
-    return (
-      count: (isRoot ? 0 : 1) + dirs.length + galleries.length,
-      builder: (context, index) {
-        if (!isRoot && index == 0) {
-          return ReturnWidget(onTap: logic.backRoute);
-        }
-        final offset = isRoot ? index : index - 1;
-        if (offset < dirs.length) {
-          return groupBuilder(context, dirs[offset], false);
-        }
-        return galleryBuilder(context, galleries[offset - dirs.length], false);
-      },
+    return logic.localItems(
+      parent: (_) => ReturnWidget(onTap: logic.backRoute),
+      directory: (context, path) => groupBuilder(context, path, false),
+      gallery: (context, item) => galleryBuilder(context, item, false),
     );
   }
 
