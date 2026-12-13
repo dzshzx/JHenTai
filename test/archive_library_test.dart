@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -50,6 +51,16 @@ ArchiveDownloadedData archive(int gid, {String group = 'default', int order = 0,
   );
 }
 
+class _ArchiveReader extends ArchiveDownloadService {
+  final readPaths = <String>[];
+
+  @override
+  Future<List<GalleryImage>> getUnpackedImages(int gid, {bool computeHash = false}) async {
+    readPaths.add(computeArchiveUnpackingPath(archiveByGid(gid)!));
+    return super.getUnpackedImages(gid, computeHash: computeHash);
+  }
+}
+
 class _TestConfig extends LocalConfigService {
   @override
   Future<String?> read({required ConfigEnum configKey, String subConfigKey = ''}) async => null;
@@ -64,6 +75,9 @@ class _TestLog extends LogService {
 
   @override
   void download(Object msg) {}
+
+  @override
+  void error(Object msg, [Object? error, StackTrace? stackTrace]) {}
 }
 
 void main() {
@@ -181,6 +195,102 @@ void main() {
     expect(service.archiveByGid(2), isNull);
     expect(service.archivesWithGroup('default'), isEmpty);
     expect(service.archives.single.gid, 1);
+  });
+
+  test('手动恢复排在自动恢复之后，两个手动请求共用一次完整扫描', () async {
+    await service.doInitBean();
+    writeMetadata(archive(1));
+    expect(
+        await Future.wait([
+          service.restoreTasks(automatic: true),
+          service.restoreTasks(),
+          service.restoreTasks(),
+        ]),
+        [1, 0, 0]);
+    expect(service.archives.single.gid, 1);
+  });
+
+  test('切换目录后不复用旧扫描，旧扫描失败也能继续处理下一个目录', () async {
+    final first = Completer<void>();
+    final finish = Completer<void>();
+    final scanned = <String>[];
+    final queue = DownloadRestoreQueue((root, automatic) async {
+      scanned.add(root);
+      if (scanned.length == 1) {
+        first.complete();
+        await finish.future;
+        throw const FileSystemException('读取目录失败');
+      }
+      return (count: 7, complete: true);
+    });
+    final original = downloadSetting.downloadPath.value;
+    final failed = expectLater(queue.run(automatic: false), throwsA(isA<FileSystemException>()));
+    await first.future;
+    downloadSetting.downloadPath.value = p.join(root.path, 'other');
+    final next = queue.run(automatic: false);
+    final duplicate = queue.run(automatic: false);
+    expect(scanned, [original]);
+    finish.complete();
+    await failed;
+    expect(await Future.wait([next, duplicate]), [7, 7]);
+    await queue.idle;
+    expect(scanned, [original, downloadSetting.downloadPath.value]);
+  });
+
+  Future<SuperResolutionService> initSuperResolution({SuperResolutionStatus status = SuperResolutionStatus.paused}) async {
+    await galleryDownloadService.doInitBean();
+    await service.doInitBean();
+    final sr = superResolutionService = SuperResolutionService();
+    await appDb.into(appDb.superResolutionInfo).insert(SuperResolutionInfoData(
+          gid: 1,
+          type: SuperResolutionType.archive.index,
+          status: status.index,
+          imageStatuses: '0',
+        ));
+    await sr.doInitBean();
+    return sr;
+  }
+
+  test('首屏读取超分辨率进度，等两个下载服务恢复完成后再核对来源', () async {
+    writeMetadata(archive(1));
+    final sr = await initSuperResolution();
+    expect(sr.get(1, SuperResolutionType.archive), isNotNull);
+    expect(service.archives, isEmpty);
+    await Future.wait([sr.doAfterBeanReady(), service.doAfterBeanReady(), galleryDownloadService.doAfterBeanReady()]);
+    expect(service.archives.single.gid, 1);
+    expect(sr.get(1, SuperResolutionType.archive)?.status, SuperResolutionStatus.paused);
+    expect(await appDb.select(appDb.superResolutionInfo).get(), hasLength(1));
+  });
+
+  test('运行中的超分辨率任务从修复后的目录读取原图', () async {
+    final reader = _ArchiveReader();
+    service = archiveDownloadService = reader;
+    await appDb.into(appDb.archiveDownloaded).insert(archive(1));
+    writeMetadata(archive(1));
+    final renamed = Directory(service.computeArchiveUnpackingPath(archive(1))).renameSync(p.join(downloadSetting.downloadPath.value, 'Archive - 1 - moved'));
+    File(p.join(renamed.path, '1.jpg')).writeAsBytesSync([1]);
+    final sr = await initSuperResolution(status: SuperResolutionStatus.running);
+    expect(reader.readPaths, isEmpty);
+    await Future.wait([sr.doAfterBeanReady(), service.doAfterBeanReady(), galleryDownloadService.doAfterBeanReady()]);
+    expect(reader.readPaths, [renamed.path]);
+  });
+
+  test('归档元数据损坏时仍恢复其他记录，保留暂时找不到来源的超分辨率进度', () async {
+    final dir = Directory(service.computeArchiveUnpackingPath(archive(1)))..createSync();
+    File(p.join(dir.path, ArchiveDownloadService.metadataFileName)).writeAsStringSync('{');
+    writeMetadata(archive(2));
+    final sr = await initSuperResolution();
+    await Future.wait([sr.doAfterBeanReady(), service.doAfterBeanReady(), galleryDownloadService.doAfterBeanReady()]);
+    expect(service.archives.single.gid, 2);
+    expect(sr.get(1, SuperResolutionType.archive), isNotNull);
+    expect(await appDb.select(appDb.superResolutionInfo).get(), hasLength(1));
+  });
+
+  test('完整扫描后才清理确实没有来源的超分辨率进度', () async {
+    final sr = await initSuperResolution();
+    await Future.wait([sr.doAfterBeanReady(), service.doAfterBeanReady(), galleryDownloadService.doAfterBeanReady()]);
+    expect(sr.get(1, SuperResolutionType.archive), isNull);
+    expect(await appDb.select(appDb.superResolutionInfo).get(), isEmpty);
   });
 
   test('普通下载与归档同时自动恢复时，各自只导入对应记录', () async {

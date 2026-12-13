@@ -159,9 +159,7 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
 
   @override
   Future<void> doAfterBeanReady() async {
-    if (downloadSetting.restoreTasksAutomatically.isTrue) {
-      await restoreTasks(automatic: true);
-    }
+    await restores.startup;
   }
 
   @override
@@ -767,45 +765,30 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
     return oldGallery.downloadProgress.downloadStatus != DownloadStatus.downloaded;
   }
 
-  /// Use metadata in each gallery folder to restore download status, then sync to database.
-  /// This is used after re-install app, or share download folder to another user.
-  ///
-  /// Metadata parsing runs in a background isolate to avoid UI jank when
-  /// hundreds of galleries each parse a multi-KB JSON file. DB writes stay on
-  /// the main isolate (Drift's connection isn't isolate-safe).
-  ///
-  /// Concurrent calls are coalesced — if a restore is already in flight, the
-  /// caller awaits the same future instead of starting a second pass (which
-  /// would race on DB inserts and double-count galleries).
-  Future<int>? _restoreTasksFuture;
+  late final restores = DownloadRestoreQueue(_doRestoreTasks);
 
-  Future<int> restoreTasks({bool automatic = false}) async {
+  Future<int> restoreTasks({bool automatic = false}) => restores.run(automatic: automatic);
+
+  Future<RestoreResult> _doRestoreTasks(String root, bool automatic) async {
     await completed;
-
-    /// Coalesce concurrent triggers (e.g. user taps "restore" while the
-    /// auto-restore on startup is still running). The second caller awaits
-    /// the first's result.
-    if (_restoreTasksFuture != null) {
-      return _restoreTasksFuture!;
+    if (root != downloadSetting.downloadPath.value) {
+      return (count: 0, complete: false);
     }
-    _restoreTasksFuture = _doRestoreTasks(automatic);
-    try {
-      return await _restoreTasksFuture!;
-    } finally {
-      _restoreTasksFuture = null;
-    }
-  }
-
-  Future<int> _doRestoreTasks(bool automatic) async {
     final entries = await listDownloadRestoreCandidates(automatic: automatic);
+    bool complete = true;
 
     // 一次只保留一本的图片元数据，避免首次恢复时把整库页表都装进内存。
     int restoredCount = 0;
     for (final dir in entries.whereType<io.Directory>()) {
+      if (root != downloadSetting.downloadPath.value) {
+        complete = false;
+        break;
+      }
       final ({GalleryDownloadedData gallery, List<GalleryImage?> images})? restored;
       try {
         restored = await _GalleryMetadataStore.readForRestore(dir);
       } catch (e, st) {
+        complete = false;
         log.error('Read gallery metadata failed: ${dir.path}', e, st);
         continue;
       }
@@ -813,6 +796,10 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
         continue;
       }
 
+      if (root != downloadSetting.downloadPath.value) {
+        complete = false;
+        break;
+      }
       GalleryDownloadedData gallery = restored.gallery;
       List<GalleryImage?> images = restored.images;
 
@@ -852,6 +839,7 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
       }
 
       if (!await _restoreInfoInDatabase(gallery, images)) {
+        complete = false;
         log.error('Restore download failed. Gallery: ${gallery.title}');
         _clearGalleryDownloadInfoInDatabase(gallery.gid);
         continue;
@@ -892,7 +880,7 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
       restoredCount++;
     }
 
-    return restoredCount;
+    return (count: restoredCount, complete: complete && root == downloadSetting.downloadPath.value && await io.Directory(root).exists());
   }
 
   /// Return true only for the stale-path shape created by the old restore bug:

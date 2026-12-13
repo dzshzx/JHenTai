@@ -75,6 +75,7 @@ When validation cannot run because Flutter/Dart tooling is unavailable, document
 ## Download library startup
 
 - `doInitBean()` indexes database rows. Only unfinished archives need downloader recovery, since creating a downloader probes the filesystem synchronously.
-- `doAfterBeanReady()` calls `restoreTasks(automatic: true)` when enabled. Concurrent scans of the same root share only the in-flight directory listing. Manual `restoreTasks()` checks metadata even in known directories.
+- `doAfterBeanReady()` awaits `restores.startup`. When automatic restore is enabled the two download services share the in-flight directory listing. Each service serializes its scans and coalesces only requests with the same root and mode. A manual `restoreTasks()` queued behind automatic restore must check known directories too.
+- Wait for both startup scans before checking super-resolution sources or resuming work. If a scan fails or is incomplete, keep progress for missing sources of that type.
 - Compare the full directory path. Matching only the gallery ID would skip a renamed directory that can repair a stale path. A legacy archive sidecar must still reach the migration code.
 - `archiveByGid` reads the live index. Invalidate the sorted snapshot on membership, path, group or order changes. Test mixed downloads, paused rows, renamed directories, concurrent restore and deletion with `flutter test test/archive_library_test.dart`.

@@ -11,7 +11,6 @@ import 'package:jhentai/src/extension/dio_exception_extension.dart';
 import 'package:jhentai/src/extension/get_logic_extension.dart';
 import 'package:jhentai/src/network/eh_request.dart';
 import 'package:jhentai/src/setting/super_resolution_setting.dart';
-import 'package:jhentai/src/utils/table.dart';
 import 'package:path/path.dart';
 import 'package:retry/retry.dart';
 
@@ -75,18 +74,44 @@ class SuperResolutionService extends GetxController with JHLifeCircleBeanErrorCa
       );
     }
 
-    _checkInfoSourceExists();
-
-    Future.wait(superResolutionInfoTable
-        .entries()
-        .where((e) => e.value.status == SuperResolutionStatus.running)
-        .map((e) => executor.scheduleTask(0, () => _doSuperResolve(e.key1, e.key2)))
-        .toList());
     super.onInit();
   }
 
   @override
-  Future<void> doAfterBeanReady() async {}
+  Future<void> doAfterBeanReady() async {
+    // 只核对启动时读到的任务，避免重复调度用户在扫描期间新建的任务。
+    final entries = superResolutionInfoTable.entries().toList();
+    if (entries.isEmpty) {
+      return;
+    }
+    final (galleriesReady, archivesReady) = await (galleryDownloadService.restores.startup, archiveDownloadService.restores.startup).wait;
+    final resumed = <Future<void>>[];
+    for (final entry in entries) {
+      final gid = entry.key1;
+      final type = entry.key2;
+      if (get(gid, type) != entry.value) {
+        continue;
+      }
+      final isGallery = type == SuperResolutionType.gallery;
+      final hasSource = isGallery ? galleryDownloadService.containGallery(gid) : archiveDownloadService.containArchive(gid);
+      if (!hasSource) {
+        if (isGallery ? galleriesReady : archivesReady) {
+          // 已确认没有源记录，只清理数据库进度，不删除可能刚被恢复的目录。
+          superResolutionInfoTable.remove(gid, type);
+          await SuperResolutionInfoDao.deleteSuperResolutionInfo(gid, type.index);
+        }
+        continue;
+      }
+      if (entry.value.status == SuperResolutionStatus.running) {
+        resumed.add(executor.scheduleTask<void>(0, () async {
+          if (get(gid, type) == entry.value && entry.value.status == SuperResolutionStatus.running) {
+            await _doSuperResolve(gid, type);
+          }
+        }));
+      }
+    }
+    await Future.wait(resumed);
+  }
 
   SuperResolutionInfo? get(int gid, SuperResolutionType type) => superResolutionInfoTable.get(gid, type);
 
@@ -460,26 +485,6 @@ class SuperResolutionService extends GetxController with JHLifeCircleBeanErrorCa
       workingDirectory: pathService.getVisibleDir().path,
       runInShell: true,
     );
-  }
-
-  void _checkInfoSourceExists() {
-    List<TableEntry<int, SuperResolutionType, SuperResolutionInfo>> targetEntries = [];
-
-    for (TableEntry<int, SuperResolutionType, SuperResolutionInfo> entry in superResolutionInfoTable.entries()) {
-      if (entry.key2 == SuperResolutionType.gallery && galleryDownloadService.galleryDownloadInfos.containsKey(entry.key1)) {
-        continue;
-      }
-      if (entry.key2 == SuperResolutionType.archive && archiveDownloadService.archiveDownloadInfos.containsKey(entry.key1)) {
-        continue;
-      }
-
-      log.error('Try to init super-resolution info but image source not exists: $entry');
-      targetEntries.add(entry);
-    }
-
-    for (TableEntry<int, SuperResolutionType, SuperResolutionInfo> entry in targetEntries) {
-      deleteSuperResolve(entry.key1, entry.key2);
-    }
   }
 
   /// db

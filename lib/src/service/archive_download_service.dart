@@ -69,7 +69,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
   final Map<int, ArchiveDownloadInfo> archiveDownloadInfos = {};
   List<ArchiveDownloadedData>? _sortedArchives;
   Map<String, List<ArchiveDownloadedData>>? _archivesByGroup;
-  Future<int>? _restoreTasksFuture;
+  late final restores = DownloadRestoreQueue(_restoreTasks);
 
   ArchiveDownloadedData? archiveByGid(int gid) => archiveDownloadInfos[gid]?.archive;
 
@@ -120,9 +120,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   @override
   Future<void> doAfterBeanReady() async {
-    if (downloadSetting.restoreTasksAutomatically.isTrue) {
-      await restoreTasks(automatic: true);
-    }
+    await restores.startup;
   }
 
   @override
@@ -396,30 +394,44 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
 
   /// Use meta in each archive folder to restore download tasks, then sync to database.
   /// this is used after re-install app, or share download folder to another user.
-  Future<int> restoreTasks({bool automatic = false}) async {
-    await completed;
-    return _restoreTasksFuture ??= _restoreTasks(automatic).whenComplete(() {
-      _restoreTasksFuture = null;
-    });
-  }
+  Future<int> restoreTasks({bool automatic = false}) => restores.run(automatic: automatic);
 
-  Future<int> _restoreTasks(bool automatic) async {
+  Future<RestoreResult> _restoreTasks(String root, bool automatic) async {
+    await completed;
+    if (root != downloadSetting.downloadPath.value) {
+      return (count: 0, complete: false);
+    }
     final entries = await listDownloadRestoreCandidates(automatic: automatic);
     final restoredIds = <String>[];
+    bool complete = true;
     for (FileSystemEntity galleryDir in entries) {
-      if (galleryDir is File) {
-        String? migratedDirPath = await _migrateLegacySidecar(galleryDir.path);
-        if (migratedDirPath == null) {
+      if (root != downloadSetting.downloadPath.value) {
+        complete = false;
+        break;
+      }
+      ArchiveDownloadedData archive;
+      try {
+        if (galleryDir is File) {
+          final migratedDirPath = await _migrateLegacySidecar(galleryDir.path);
+          if (migratedDirPath == null) {
+            continue;
+          }
+          galleryDir = Directory(migratedDirPath);
+        }
+        final metadata = await _readArchiveMetadata(galleryDir.path);
+        if (metadata == null) {
           continue;
         }
-        galleryDir = Directory(migratedDirPath);
-      }
-
-      final metadata = await _readArchiveMetadata(galleryDir.path);
-      if (metadata == null) {
+        archive = metadata;
+      } catch (e, st) {
+        complete = false;
+        log.error('读取归档元数据失败', e, st);
         continue;
       }
-      ArchiveDownloadedData archive = metadata;
+      if (root != downloadSetting.downloadPath.value) {
+        complete = false;
+        break;
+      }
 
       /// The scanned unpacking directory is where the unpacked image bytes
       /// actually live. Metadata written before sanitizedTitle has no such field,
@@ -455,8 +467,8 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       archive = archive.copyWith(sanitizedTitle: Value(restoredSanitizedTitle));
 
       if (!await _saveArchiveAndGroupInDatabase(archive)) {
-        log.error('Restore archive failed: $archive');
-        await deleteArchive(archive.gid);
+        complete = false;
+        log.error('恢复归档失败，编号 ${archive.gid}');
         continue;
       }
 
@@ -478,27 +490,22 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     if (restoredIds.isNotEmpty) {
       update([galleryCountChangedId, ...restoredIds]);
     }
-    return restoredIds.length;
+    return (count: restoredIds.length, complete: complete && root == downloadSetting.downloadPath.value && await Directory(root).exists());
   }
 
   Future<ArchiveDownloadedData?> _readArchiveMetadata(String directory) async {
     final file = File(join(directory, metadataFileName));
-    try {
-      if (!await file.exists()) {
-        return null;
-      }
-      final metadata = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      metadata['sortOrder'] ??= 0;
-      metadata['archiveStatusCode'] = ArchiveStatus.completed.code;
-      metadata['groupName'] ??= 'default'.tr;
-      metadata['tags'] ??= '';
-      metadata['tagRefreshTime'] ??= DateTime.now().toString();
-      metadata['parseSource'] ??= ArchiveParseSource.official.code;
-      return ArchiveDownloadedData.fromJson(metadata);
-    } catch (e, st) {
-      log.error('读取归档元数据失败', e, st);
+    if (!await file.exists()) {
       return null;
     }
+    final metadata = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    metadata['sortOrder'] ??= 0;
+    metadata['archiveStatusCode'] = ArchiveStatus.completed.code;
+    metadata['groupName'] ??= 'default'.tr;
+    metadata['tags'] ??= '';
+    metadata['tagRefreshTime'] ??= DateTime.now().toString();
+    metadata['parseSource'] ??= ArchiveParseSource.official.code;
+    return ArchiveDownloadedData.fromJson(metadata);
   }
 
   /// Return true only for the stale-path shape created by the old restore bug:
@@ -654,13 +661,7 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
       return null;
     }
 
-    String? galleryDirPath;
-    try {
-      galleryDirPath = await ArchiveGalleryLayout.migrateLegacySidecar(sidecarPath: path, metadataFileName: metadataFileName);
-    } catch (e, st) {
-      log.error('Migrate legacy archive sidecar failed: $path', e, st);
-      return null;
-    }
+    final galleryDirPath = await ArchiveGalleryLayout.migrateLegacySidecar(sidecarPath: path, metadataFileName: metadataFileName);
     if (galleryDirPath == null) {
       return null;
     }

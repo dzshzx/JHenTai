@@ -17,7 +17,8 @@ This repository is `dzshzx/JHenTai`, a public fork of `jiangtian616/JHenTai`. Mo
 Fork-owned changes on top of upstream; update this list in the same commit that adds or removes one.
 
 - In-app update check and update dialog read this fork's releases (`lib/src/consts/fork_consts.dart`, `isNewerForkBuild` in `lib/src/utils/version_util.dart`).
-- Mobile layout uses `CupertinoScrollbar` (`lib/src/config/ui_config.dart`).
+- Mobile layout uses `CupertinoScrollbar` (`lib/src/config/ui_config.dart`) and pauses animations on hidden tabs in `MobileLayoutPageV2`.
+- Large download libraries use deferred, coordinated gallery and archive recovery, indexed archive lookup, per-group sorting snapshots, lazy grids, and fixed-height rows for large groups (`lib/src/service/download_restore.dart`, `ArchiveDownloadService`, `GalleryDownloadService`, `SuperResolutionService`, `lib/src/pages/download/`, `GroupedList`).
 - Archive bot JHenTai proxy switch (`useProxyServer`, `resolvedApiAddress`) and readiness that only needs an API key (`lib/src/setting/archive_bot_setting.dart`, `lib/src/widget/eh_archive_bot_setting_dialog.dart`).
 - Android Gradle repositories: domestic mirrors locally, official repositories when `CI=true` (`android/build.gradle`, `android/settings.gradle`).
 - Workflows `fork-build.yml` and `sync-upstream.yml`; upstream's `build_publish.yml` is disabled in GitHub, not edited beyond action version bumps.

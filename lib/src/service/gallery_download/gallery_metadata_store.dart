@@ -161,44 +161,37 @@ class _GalleryMetadataStore {
     return (gallery: gallery, images: images);
   }
 
-  /// Read + parse the metadata file in [galleryDir]. Returns null if the file
-  /// is missing or unparseable. Compatibility back-fills (for fields added in
-  /// later versions) are applied to the gallery map before returning.
+  /// 元数据不存在时返回 null；解析错误交由恢复流程记录，避免误判为完整扫描。
   static Future<Map<String, dynamic>?> read(io.Directory galleryDir) async {
     io.File metadataFile = io.File(path.join(galleryDir.path, metadataFileName));
     if (!await metadataFile.exists()) {
       return null;
     }
 
-    try {
-      Map metadata = jsonDecode(await metadataFile.readAsString());
+    Map metadata = jsonDecode(await metadataFile.readAsString());
 
-      /// compatible with new field
-      (metadata['gallery'] as Map).putIfAbsent('downloadOriginalImage', () => false);
-      (metadata['gallery'] as Map).putIfAbsent('sortOrder', () => 0);
-      if ((metadata['gallery'] as Map)['insertTime'] == null) {
-        (metadata['gallery'] as Map)['insertTime'] = DateTime.now().toString();
-      }
-      if ((metadata['gallery'] as Map)['priority'] == null) {
-        (metadata['gallery'] as Map)['priority'] = GalleryDownloadService.defaultDownloadGalleryPriority;
-      }
-      if ((metadata['gallery'] as Map)['groupName'] == null) {
-        (metadata['gallery'] as Map)['groupName'] = 'default';
-      }
-      if (metadata['tags'] == null) {
-        (metadata['gallery'] as Map)['tags'] = '';
-      }
-      if (metadata['tagRefreshTime'] == null) {
-        (metadata['gallery'] as Map)['tagRefreshTime'] = DateTime.now().toString();
-      }
-
-      return {
-        'gallery': metadata['gallery'],
-        'images': metadata['images'],
-      };
-    } catch (e, st) {
-      log.error('Read gallery metadata failed: ${metadataFile.path}', e, st);
-      return null;
+    /// compatible with new field
+    (metadata['gallery'] as Map).putIfAbsent('downloadOriginalImage', () => false);
+    (metadata['gallery'] as Map).putIfAbsent('sortOrder', () => 0);
+    if ((metadata['gallery'] as Map)['insertTime'] == null) {
+      (metadata['gallery'] as Map)['insertTime'] = DateTime.now().toString();
     }
+    if ((metadata['gallery'] as Map)['priority'] == null) {
+      (metadata['gallery'] as Map)['priority'] = GalleryDownloadService.defaultDownloadGalleryPriority;
+    }
+    if ((metadata['gallery'] as Map)['groupName'] == null) {
+      (metadata['gallery'] as Map)['groupName'] = 'default';
+    }
+    if (metadata['tags'] == null) {
+      (metadata['gallery'] as Map)['tags'] = '';
+    }
+    if (metadata['tagRefreshTime'] == null) {
+      (metadata['gallery'] as Map)['tagRefreshTime'] = DateTime.now().toString();
+    }
+
+    return {
+      'gallery': metadata['gallery'],
+      'images': metadata['images'],
+    };
   }
 }

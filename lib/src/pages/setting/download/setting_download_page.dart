@@ -375,6 +375,8 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
     setState(() => changeDownloadPathState = LoadingState.loading);
 
     try {
+      // 复制和切换目录前先让旧目录的恢复任务落盘。
+      await Future.wait([galleryDownloadService.restores.idle, archiveDownloadService.restores.idle]);
       await Future.wait([
         galleryDownloadService.pauseAllDownloadGallery(),
         archiveDownloadService.pauseAllDownloadArchive(),
@@ -388,7 +390,7 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
         toast('internalError'.tr);
       }
 
-      downloadSetting.saveDownloadPath(newDownloadPath);
+      await downloadSetting.saveDownloadPath(newDownloadPath);
 
       /// to be compatible with the previous version, update the database.
       await galleryDownloadService.updateImagePathAfterDownloadPathChanged();
@@ -399,7 +401,9 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
       log.uploadError(e);
       toast('internalError'.tr);
     } finally {
-      setState(() => changeDownloadPathState = LoadingState.idle);
+      if (mounted) {
+        setState(() => changeDownloadPathState = LoadingState.idle);
+      }
     }
   }
 
@@ -461,8 +465,10 @@ class _SettingDownloadPageState extends State<SettingDownloadPage> {
   Future<void> _restore() async {
     log.info('Restore download task.');
 
-    int restoredGalleryCount = await galleryDownloadService.restoreTasks();
-    int restoredArchiveCount = await archiveDownloadService.restoreTasks();
+    if (changeDownloadPathState == LoadingState.loading) {
+      return;
+    }
+    final (restoredGalleryCount, restoredArchiveCount) = await (galleryDownloadService.restoreTasks(), archiveDownloadService.restoreTasks()).wait;
 
     toast(
       '${'restoredGalleryCount'.tr}: $restoredGalleryCount\n${'restoredArchiveCount'.tr}: $restoredArchiveCount',
