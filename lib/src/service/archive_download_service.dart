@@ -248,11 +248,15 @@ class ArchiveDownloadService extends GetxController with GridBasePageServiceMixi
     info.archiveStatus = ArchiveStatus.unlocking;
     info.downloadPageUrl = null;
     info.downloadUrl = null;
+    final oldTask = info.downloadTask;
+    final oldCompleter = info.downloadCompleter;
     info.downloadTask = null;
     info.cancelToken.cancel();
     info.cancelToken = CancelToken();
-    await info.downloadTask?.pause();
-    info.downloadCompleter?.completeError(CancelException());
+    await oldTask?.pause();
+    if (oldCompleter != null && !oldCompleter.isCompleted) {
+      oldCompleter.completeError(CancelException());
+    }
 
     await _updateArchiveInDatabase(archive.gid);
     update(['$archiveStatusId::${archive.gid}']);

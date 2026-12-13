@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_draggable_gridview/flutter_draggable_gridview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:j_downloader/j_downloader.dart';
 import 'package:jhentai/src/database/database.dart';
 import 'package:jhentai/src/enum/config_enum.dart';
 import 'package:jhentai/src/model/gallery_image.dart';
@@ -60,6 +61,9 @@ class _TestLog extends LogService {
 
   @override
   void info(Object msg, [bool withStack = false]) {}
+
+  @override
+  void download(Object msg) {}
 }
 
 void main() {
@@ -110,6 +114,19 @@ void main() {
     expect(service.archivesWithGroup('books'), same(books));
     expect(service.archiveDownloadInfos[2027]!.downloadTask, isNotNull);
     expect(service.archiveDownloadInfos.values.where((info) => info.downloadTask != null).length, 1);
+  });
+
+  test('重新解锁前暂停原下载器并保留断点', () async {
+    final row = archive(1, status: ArchiveStatus.paused).copyWith(parseSource: ArchiveParseSource.bot.code);
+    await appDb.into(appDb.archiveDownloaded).insert(row);
+    await service.doInitBean();
+    final info = service.archiveDownloadInfos[1]!;
+    final task = info.downloadTask!;
+    expect(task.status, TaskStatus.none);
+    await service.cancelArchive(1);
+    expect(task.status, TaskStatus.paused);
+    expect(info.downloadTask, isNull);
+    expect(info.downloadUrl, isNull);
   });
 
   test('自动恢复补回缺失记录并修复改名的目录，保留数据库里的分组', () async {
