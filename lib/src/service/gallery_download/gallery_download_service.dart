@@ -79,6 +79,8 @@ class GalleryDownloadService extends GetxController with GridBasePageServiceMixi
   List<String> allGroups = [];
   Map<int, GalleryDownloadInfo> galleryDownloadInfos = {};
 
+  Iterable<String> get knownDownloadDirectories => galleryDownloadInfos.values.map((info) => DownloadPathResolver.galleryDirectory(info.gid, info.sanitizedTitle));
+
   /// Cached sorted snapshot of [galleryDownloadInfos]. Invalidated on any
   /// mutation that affects order (add / delete / group rename / group change
   /// / priority change). Re-sorted on next read. Avoids O(N log N) per UI

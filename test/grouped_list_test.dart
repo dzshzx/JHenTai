@@ -92,6 +92,22 @@ void main() {
     expect(finished, isTrue);
   });
 
+  testWidgets('初始收起的小组不加载卡片，退场动画结束后移除内容', (tester) async {
+    await tester.pumpWidget(list(count: 4));
+    expect(built, isEmpty);
+    controller.toggleGroup(0);
+    await tester.pump();
+    expect(built, contains(0));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('item 0'), findsOneWidget);
+    controller.toggleGroup(0);
+    await tester.pump();
+    expect(find.text('item 0'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('item 0', skipOffstage: false), findsNothing);
+  });
+
   testWidgets('小分组仍能展开、收起和等待删除动画', (tester) async {
     await tester.pumpWidget(list(count: 4));
     controller.toggleGroup(0);

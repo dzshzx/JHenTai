@@ -105,6 +105,9 @@ void main() {
     await appDb.batch((batch) => batch.insertAll(appDb.archiveDownloaded, rows));
     await service.doInitBean();
     expect(service.archives.map((row) => row.gid), [2028, 2029, for (int gid = 2027; gid >= 1; gid--) gid]);
+    final books = service.archivesWithGroup('books');
+    expect(books.map((row) => row.gid), [2028, 2029]);
+    expect(service.archivesWithGroup('books'), same(books));
     expect(service.archiveDownloadInfos[2027]!.downloadTask, isNotNull);
     expect(service.archiveDownloadInfos.values.where((info) => info.downloadTask != null).length, 1);
   });
@@ -121,6 +124,7 @@ void main() {
     await service.doAfterBeanReady();
     expect(service.archives, hasLength(2));
     expect(service.archives.first.sanitizedTitle, 'moved');
+    expect(service.archivesWithGroup('books').single.sanitizedTitle, 'moved');
     expect(service.archiveDownloadInfos[1]!.group, 'books');
     expect(await service.restoreTasks(), 0);
     expect(await appDb.select(appDb.archiveDownloaded).get(), hasLength(2));
@@ -151,10 +155,14 @@ void main() {
     expect(service.archives, isEmpty);
     expect(await service.restoreTasks(), 2);
     expect(service.archives.map((row) => row.gid), [2, 1]);
+    expect(service.archivesWithGroup('default'), hasLength(2));
     expect(await service.updateArchiveGroup(1, 'books'), isTrue);
+    expect(service.archivesWithGroup('default').single.gid, 2);
+    expect(service.archivesWithGroup('books').single.gid, 1);
     expect(service.archives.map((row) => row.gid), [1, 2]);
     await service.deleteArchive(2);
     expect(service.archiveByGid(2), isNull);
+    expect(service.archivesWithGroup('default'), isEmpty);
     expect(service.archives.single.gid, 1);
   });
 
@@ -219,6 +227,12 @@ void main() {
     expect(onCard(Icons.pause), findsOneWidget);
     expect(onCard(Icons.smart_toy_outlined), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    info.speedComputer.speed = '12.0 KB/s';
+    info.speedComputer.downloadedBytes = info.size ~/ 2;
+    info.speedComputer.updateCallback!();
+    await tester.pump();
+    expect(find.text('12.0 KB/s'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 0.5);
     info.archiveStatus = ArchiveStatus.completed;
     service.update(['${ArchiveDownloadService.archiveStatusId}::40']);
     await tester.pump();

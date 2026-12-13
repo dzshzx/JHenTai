@@ -47,6 +47,7 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   late Map<G, bool> _groups;
   late Map<G, List<E>> _group2Elements;
   final Map<String, Completer<void>> _deletingElements = {};
+  final Set<G> _animatingGroups = {};
 
   @override
   void initState() {
@@ -82,13 +83,20 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   void _initGroupsAndElements() {
     _groups = Map.of(widget.groups);
     _group2Elements = widget.elements.groupListsBy(widget.elementGroup);
+    _animatingGroups.removeWhere((group) => !_groups.containsKey(group) || !_canAnimate(group));
+  }
+
+  bool _canAnimate(G group) {
+    final count = _group2Elements[group]?.length ?? 0;
+    return count > 0 && count <= widget.maxGalleryNum4Animation;
   }
 
   @override
   Widget build(BuildContext context) {
     // 切走标签页会暂停退场动画，已确认的删除不能一直等到用户回来。
-    if (_deletingElements.isNotEmpty && !TickerMode.valuesOf(context).enabled) {
+    if ((_deletingElements.isNotEmpty || _animatingGroups.isNotEmpty) && !TickerMode.valuesOf(context).enabled) {
       _completePendingRemovals();
+      _animatingGroups.clear();
     }
     final List<Widget> slivers = [];
     for (final entry in _groups.entries) {
@@ -103,9 +111,9 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
         continue;
       }
 
-      // 高度为零的行无法填满视口，收起大分组时必须移除整个列表。
-      final bool animate = elements.length <= widget.maxGalleryNum4Animation;
-      if (!animate && !entry.value) {
+      // 零高度的行无法填满视口，收起时仅在退场动画期间保留内容。
+      final bool animate = _canAnimate(group);
+      if (!entry.value && !_animatingGroups.contains(group)) {
         continue;
       }
       final delegate = SliverChildBuilderDelegate(
@@ -119,10 +127,19 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
           return FadeSlideWidget(
             key: ValueKey(id),
             show: entry.value && !_deletingElements.containsKey(id),
+            animateWhenInitialization: entry.value && _animatingGroups.contains(group),
             child: child,
             afterAnimation: (show, isInit) {
               if (!show && !isInit) {
                 _deletingElements.remove(id)?.complete();
+              }
+              if (!mounted || _groups[group] != show || !_animatingGroups.contains(group)) {
+                return;
+              }
+              if (show) {
+                _animatingGroups.remove(group);
+              } else {
+                setState(() => _animatingGroups.remove(group));
               }
             },
           );
@@ -159,9 +176,15 @@ class _GroupedListState<G, E> extends State<GroupedList<G, E>> {
   }
 
   void toggleGroup(G group) {
-    if (_groups.containsKey(group)) {
-      setState(() => _groups[group] = !_groups[group]!);
+    if (!_groups.containsKey(group)) {
+      return;
     }
+    setState(() {
+      _groups[group] = !_groups[group]!;
+      if (_canAnimate(group)) {
+        _animatingGroups.add(group);
+      }
+    });
   }
 }
 

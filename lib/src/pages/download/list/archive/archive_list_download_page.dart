@@ -423,50 +423,42 @@ class ArchiveListDownloadPage extends StatelessWidget with Scroll2TopPageMixin, 
     );
   }
 
-  Widget _buildInfoFooter(BuildContext context, ArchiveDownloadedData archive, ArchiveDownloadInfo archiveDownloadInfo) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
+  Widget _buildInfoFooter(BuildContext context, ArchiveDownloadedData archive, ArchiveDownloadInfo info) {
+    final status = info.archiveStatus;
+    final style = TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context));
+    Widget statusLabel() => Text(status.name.tr, style: style.copyWith(height: 1)).marginOnly(left: 8);
+
+    if (status.code > ArchiveStatus.downloading.code) {
+      return Row(children: [const Spacer(), statusLabel()]);
+    }
+
+    return GetBuilder<ArchiveDownloadService>(
+      id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
+      builder: (_) {
+        final speed = info.speedComputer;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (archiveDownloadInfo.archiveStatus == ArchiveStatus.downloading)
-              GetBuilder<ArchiveDownloadService>(
-                id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-                builder: (_) => Text(
-                  archiveDownloadInfo.speedComputer.speed,
-                  style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
-                ),
-              ),
-            const Expanded(child: SizedBox()),
-            if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
-              GetBuilder<ArchiveDownloadService>(
-                id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-                builder: (_) => Text(
-                  '${byte2String(archiveDownloadInfo.speedComputer.downloadedBytes.toDouble())}/${byte2String(archiveDownloadInfo.size.toDouble())}',
-                  style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context)),
-                ),
-              ),
-            if (archiveDownloadInfo.archiveStatus != ArchiveStatus.downloading)
-              Text(
-                archiveDownloadInfo.archiveStatus.name.tr,
-                style: TextStyle(fontSize: UIConfig.downloadPageCardTextSize, color: UIConfig.downloadPageCardTextColor(context), height: 1),
-              ).marginOnly(left: 8),
-          ],
-        ),
-        if (archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.downloading.code)
-          SizedBox(
-            height: UIConfig.downloadPageProgressIndicatorHeight,
-            child: GetBuilder<ArchiveDownloadService>(
-              id: '${ArchiveDownloadService.archiveSpeedComputerId}::${archive.gid}::${archive.isOriginal}',
-              builder: (_) => LinearProgressIndicator(
-                value: archiveDownloadInfo.speedComputer.downloadedBytes / archiveDownloadInfo.size,
-                color: archiveDownloadInfo.archiveStatus.code <= ArchiveStatus.paused.code
+            Row(
+              children: [
+                if (status == ArchiveStatus.downloading) Text(speed.speed, style: style),
+                const Spacer(),
+                Text('${byte2String(speed.downloadedBytes.toDouble())}/${byte2String(info.size.toDouble())}', style: style),
+                if (status != ArchiveStatus.downloading) statusLabel(),
+              ],
+            ),
+            SizedBox(
+              height: UIConfig.downloadPageProgressIndicatorHeight,
+              child: LinearProgressIndicator(
+                value: speed.downloadedBytes / info.size,
+                color: status.code <= ArchiveStatus.paused.code
                     ? UIConfig.downloadPageProgressPausedIndicatorColor(context)
                     : UIConfig.downloadPageProgressIndicatorColor(context),
               ),
-            ),
-          ).marginOnly(top: 6),
-      ],
+            ).marginOnly(top: 6),
+          ],
+        );
+      },
     );
   }
 }

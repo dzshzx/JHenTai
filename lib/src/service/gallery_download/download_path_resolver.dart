@@ -99,7 +99,11 @@ class DownloadPathResolver {
 
   /// Directory name format: '{gid} - {title}'
   static String computeGalleryDownloadAbsolutePath(GalleryDownloadedData gallery) {
-    return path.join(downloadSetting.downloadPath.value, '${gallery.gid} - ${gallery.sanitizedTitle}');
+    return galleryDirectory(gallery.gid, gallery.sanitizedTitle);
+  }
+
+  static String galleryDirectory(int gid, String? sanitizedTitle) {
+    return path.join(downloadSetting.downloadPath.value, '$gid - $sanitizedTitle');
   }
 
   static String computeImageDownloadAbsolutePath(GalleryDownloadedData gallery, String imageUrl, int serialNo) {

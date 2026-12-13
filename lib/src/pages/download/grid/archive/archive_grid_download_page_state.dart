@@ -1,4 +1,3 @@
-import 'package:get/get.dart';
 import 'package:jhentai/src/service/archive_download_service.dart';
 
 import '../../../../database/database.dart';
@@ -12,6 +11,5 @@ class ArchiveGridDownloadPageState with Scroll2TopStateMixin, MultiSelectDownloa
   List<String> get allRootGroups => archiveDownloadService.allGroups;
 
   @override
-  List<ArchiveDownloadedData> galleryObjectsWithGroup(String groupName) =>
-      archiveDownloadService.archives.where((archive) => archiveDownloadService.archiveDownloadInfos[archive.gid]?.group == groupName).toList();
+  List<ArchiveDownloadedData> galleryObjectsWithGroup(String groupName) => archiveDownloadService.archivesWithGroup(groupName);
 }
