@@ -1,6 +1,5 @@
 # fork 自用的构建：Android arm64 APK（用 fork 密钥签名）和不签名的 iOS IPA（自行侧载）。
-# Android 签名密钥来自仓库 secrets ENCODED_KEYSTORE、KEY_PROPERTIES，
-# 原件和密码存在用户 Bitwarden 的「JHenTai 签名密钥」条目里。
+# Android 签名密钥来自仓库 secrets ENCODED_KEYSTORE、KEY_PROPERTIES。
 # 构建号取所构建分支的提交数（只增不减）。只在两种情况下发 Release：
 #   - sync-upstream.yml 发现原作者有了新的正式发版（标题注明「跟随上游 <tag>」）；
 #   - 手动在 master 上运行本工作流并勾选 release（中途版本）。

@@ -53,7 +53,7 @@ flutter test
 
 `test/` holds unit tests; run them with `flutter test`.
 
-Fork builds run in GitHub Actions (`.github/workflows/fork-build.yml`, on pushes to `master` and `upstream-sync/**`): an Android arm64 APK signed with the fork's key from the repo secrets `ENCODED_KEYSTORE` and `KEY_PROPERTIES` (the original keystore and its password are in the owner's Bitwarden item 「JHenTai 签名密钥」), and an unsigned iOS IPA for sideloading. The build number is the commit count of the built branch. Releases are tagged `v<version>+<build>` and are published only when following a new upstream release or when the workflow is run manually on `master` with `release` checked (an interim release); the in-app update check (`ForkConsts`, `isNewerForkBuild`) reads these releases instead of upstream's. `.github/workflows/sync-upstream.yml` merges upstream `master` daily (see `docs/adr/0002-automated-upstream-sync.md`). The upstream `build_publish.yml` needs upstream's API secret and release setup and is disabled in this fork.
+Fork builds run in GitHub Actions (`.github/workflows/fork-build.yml`, on pushes to `master` and `upstream-sync/**`): an Android arm64 APK signed with the fork's key from the repo secrets `ENCODED_KEYSTORE` and `KEY_PROPERTIES`, and an unsigned iOS IPA for sideloading. The build number is the commit count of the built branch. Releases are tagged `v<version>+<build>` and are published only when following a new upstream release or when the workflow is run manually on `master` with `release` checked (an interim release); the in-app update check (`ForkConsts`, `isNewerForkBuild`) reads these releases instead of upstream's. `.github/workflows/sync-upstream.yml` merges upstream `master` daily (see `docs/adr/0002-automated-upstream-sync.md`). The upstream `build_publish.yml` needs upstream's API secret and release setup and is disabled in this fork.
 
 ## Architecture
 
@@ -164,17 +164,3 @@ Reusable widgets prefixed `eh_` — dialogs, cards, image components, tag displa
 - `extended_image` — image loading with cache
 - `photo_view` / `zoom_view` (custom forks) — reading page image viewer
 - `desktop_webview_window` — desktop webview for cookie login
-
-## Agent skills
-
-### Issue tracker
-
-Issues and PRDs are tracked as local markdown files under `.scratch/<feature-slug>/`; external PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The canonical triage labels are `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-This is a single-context repo: read `CONTEXT.md` when present, then `docs/adr/index.md` when present before opening individual ADRs. See `docs/agents/domain.md`.

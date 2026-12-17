@@ -25,7 +25,7 @@
 15. As a fork maintainer, I want release workflow changes from upstream to be reviewed against local CI behavior, so that distribution does not break when upstream modifies publishing logic.
 16. As a fork maintainer, I want archive-bot and archive-at-home protocol work to have a clear integration policy, so that upstream service evolution can be adopted without rewriting unrelated local customizations.
 17. As a fork maintainer, I want local blocking behavior and upstream blocking features to converge under one model, so that new upstream capabilities are not lost.
-18. As a fork maintainer, I want to keep local workflow tooling such as Trellis, agent config, and journals separate from product merge work, so that upstream application changes do not interfere with local development infrastructure.
+18. As a fork maintainer, I want to keep local workflow tooling such as agent config and fork docs separate from product merge work, so that upstream application changes do not interfere with local development infrastructure.
 19. As a fork maintainer, I want a lightweight customization inventory, so that I can quickly audit whether upstream has replaced or superseded one of my local patches.
 20. As a fork maintainer, I want a clean historical boundary around each upstream integration, so that I can later understand which commit introduced a release merge.
 21. As a fork maintainer, I want to continue building new fork-specific features between upstream releases, so that adopting upstream does not freeze local product evolution.
@@ -45,7 +45,7 @@
 - Treat upstream release integration as a distinct maintenance workflow rather than ordinary feature development.
 - Use upstream release tags or release baselines as the preferred integration source instead of continuously merging arbitrary upstream head state.
 - Define a customization inventory that groups local changes into at least three layers: product/runtime customizations, release/packaging customizations, and local workflow/tooling overlays.
-- Preserve local workflow/tooling overlays independently from upstream application code. These include Trellis artifacts, local agent configuration, and other developer-process files that are not part of the upstream product.
+- Preserve local workflow/tooling overlays independently from upstream application code. These include local agent configuration and other developer-process files that are not part of the upstream product.
 - Establish file-level merge posture categories:
   - upstream-first for protocol and service-contract upgrades where upstream introduces a new canonical interaction model.
   - local-first for deeply customized runtime modules where upstream contributes a small feature or bugfix that should be manually ported.
@@ -83,16 +83,3 @@
 - The highest-risk integration surfaces identified so far are release packaging, details behavior, download behavior, archive-bot/archive-at-home integration, and local blocking rules.
 - The repository currently also contains a substantial local workflow/tooling overlay that should be treated as fork-local infrastructure, not as part of upstream product integration.
 - The purpose of this PRD is not to minimize all divergence. The purpose is to make divergence intentional, layered, and maintainable over time.
-
-## Post-Merge Android Build Environment Notes
-
-- The `8.0.13+311` upstream integration was validated on the stable fork branch with `flutter build apk --debug -t lib/src/main.dart`.
-- The effective WSL proxy endpoint during validation was `127.0.0.1:7897`, exported through `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY`, `all_proxy`, and `ALL_PROXY`.
-- Gradle dependency resolution also used user-level JVM proxy settings in `~/.gradle/gradle.properties`:
-  - `systemProp.http.proxyHost=127.0.0.1`
-  - `systemProp.http.proxyPort=7897`
-  - `systemProp.https.proxyHost=127.0.0.1`
-  - `systemProp.https.proxyPort=7897`
-- Repository Gradle files and the user-level `~/.gradle/init.d/jhentai-maven-mirrors.gradle` script put Maven mirrors ahead of official Maven repositories for this environment. This matters because older dependency chains can still touch Maven/JCenter-era artifacts.
-- A debug APK is only a validation artifact for dependency and build-chain checks. Release packaging must still follow the repository release workflow and use `lib/src/main.dart` as the entrypoint.
-- Machine-local proxy and user-home Gradle init files are environment prerequisites for this workstation, not product behavior. Future upstream integrations should re-verify the current network path instead of assuming these values are portable.
