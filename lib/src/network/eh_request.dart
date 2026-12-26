@@ -899,8 +899,9 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
   Future<T> requestResetImageLimit<T>({HtmlParser<T>? parser}) async {
     Response response = await _postWithErrorHandler(
       EHConsts.EHome,
+      options: Options(contentType: Headers.formUrlEncodedContentType),
       data: {
-        'reset_imagelimit': 'Reset Limit',
+        'reset_imagelimit': 'Reset Quota',
       },
     );
 
