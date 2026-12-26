@@ -48,7 +48,7 @@ void main() {
 
   test('reset image limit is sent as form data', () async {
     await request.requestResetImageLimit();
-    expectForm('reset_imagelimit=Reset+Limit');
+    expectForm('reset_imagelimit=Reset+Quota');
   });
 
   test('image search uploads the file as multipart', () async {
